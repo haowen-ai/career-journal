@@ -16,6 +16,9 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ### Fixed
 
+- `queue verify` no longer records a skip as the user's own decision by default. The default actor is `coordinator` (a rule-based skip: review-owned, code from `--code` or `coordinator_skip`); pass `--actor user` for the user's own decline. `queue reopen --reason <prefix> [--apply]` returns withdrawals made under a rule the user has since voided to review; an eligible verdict restores the lead.
+- A location-exempt brand's US posting that states no work term is no longer rejected as outside the area: the model decides whether it is a role in the exempt window (summer). `review rejudge --code outside_area --exempt-term` re-queues the rejections settled before this fix.
+- The scan counts "Graduate Associate", "Trainee" and a season and year in the title ("Spring 2027") as student signals, except in full-time, new-grad, entry-level or experienced titles.
 - A `submitted` event can now move a `withdrawn` application to `applied` when the withdrawal came from review or dedupe, not from the user; the old skip reason is cleared. A user's own withdrawal stays withdrawn unless `event add --reopen-user-withdrawal` is given. Both `submitted` and `application_submitted` count.
 
 ### Security

@@ -11,7 +11,9 @@ import { currentRecordReader, latestSightings, postingEvidenceHash, storeSettled
 import { companyKey } from '../scan/dedupe.mjs';
 import { deliver, logReview, parseJson } from './deliver.mjs';
 import { atomic, claimItem } from './lease.mjs';
-import { reviewOwnershipJoins, userDecisionSql } from './ownership.mjs';
+import { RULE_VOIDED_ACTION, reviewOwnershipJoins, userDecisionSql } from './ownership.mjs';
+import { randomUUID } from 'node:crypto';
+import { recordEvent } from '../domain/events.mjs';
 
 const BATCH = 500;
 const bump = (counts, key) => { counts[key] = (counts[key] ?? 0) + 1; };
@@ -46,9 +48,11 @@ function ownershipClass(row) {
 //   whose current source records classify for review under today's scan rules (for example after a new
 //   engagementSignals entry); the rest are counted as still_dropped. `reviewable` is that per-posting predicate.
 //   --flag <name> narrows it to reviews whose new classification carries that flag (e.g. engagement_signal).
-export function rejudgeReviews(db, { codes = null, leads = false, postings = null, company = null, since = null, companyAliases = {}, now, apply = false, reviewable = null, retryNow = false }) {
+// filter: an optional per-row predicate (row has posting_id, code, company, evidence_json); rows it rejects are counted
+//   as skipped not_selected_by_filter (e.g. --exempt-term, src/review/overrides.mjs exemptTermRejection).
+export function rejudgeReviews(db, { codes = null, leads = false, postings = null, company = null, since = null, companyAliases = {}, now, apply = false, reviewable = null, retryNow = false, filter = null }) {
   const selectors = [codes ? 'code' : null, leads ? 'leads' : null, postings ? 'posting' : null].filter(Boolean);
-  if (selectors.length !== 1) throw new Error('Usage: career-journal review rejudge (--code <code>[,…] | --leads | --posting <id>[,…]) [--company <name>] [--since <date>] [--reclassified [--flag <name>]] [--apply]');
+  if (selectors.length !== 1) throw new Error('Usage: career-journal review rejudge (--code <code>[,…] | --leads | --posting <id>[,…]) [--company <name>] [--since <date>] [--reclassified [--flag <name>]] [--exempt-term] [--apply]');
   if (since !== null && !Number.isFinite(Date.parse(since))) throw new Error('--since requires a date');
   if (retryNow && !postings) throw new Error('--retry-now needs --posting');
   if (reviewable && !(codes && codes.every((code) => SIGNAL_DROP_CODES.includes(code)))) throw new Error(`--reclassified needs --code with scan signal drops only (${SIGNAL_DROP_CODES.join(', ')})`);
@@ -73,6 +77,7 @@ export function rejudgeReviews(db, { codes = null, leads = false, postings = nul
     const skip = ownershipClass({ ...row, now_iso: now }) ?? (postings && !['done', 'held'].includes(row.state) && !exploring && !backingOff ? 'already_open' : null);
     if (skip) { bump(report.skipped, skip); continue; }
     if (reviewable && !reviewable(row.posting_id)) { bump(report.skipped, 'still_dropped'); continue; }
+    if (filter && !filter(row)) { bump(report.skipped, 'not_selected_by_filter'); continue; }
     chosen.push(row);
     report.selected += 1;
     bump(report.byCode, row.decision === 'eligible' ? 'lead' : row.code ?? row.decision ?? 'none');
@@ -90,7 +95,7 @@ export function rejudgeReviews(db, { codes = null, leads = false, postings = nul
         // Cached envelopes would replay the old answer; the raw judgments stay in review_log as history.
         const { judgments: _j, forcedDecision: _f, ...kept } = evidence;
         kept.reopenAuthorization = { authorization: REJUDGE_AUTHORIZATION, at: now, selector: report.selector, fresh: true,
-          ...(codes ? { codes } : {}), ...(company ? { company } : {}), ...(since ? { since } : {}) };
+          ...(codes ? { codes } : {}), ...(company ? { company } : {}), ...(since ? { since } : {}), ...(filter?.label ? { filter: filter.label } : {}) };
         // Explicit work is not sampling: an exploration-lane row moves to the normal lane, so it is scheduled
         // and counted as actionable whatever the exploration share.
         db.prepare(`UPDATE reviews SET state='due',stage='fetch',next_due=?,hold_owner=NULL,hold_since=NULL,lease_owner=NULL,lease_until=NULL,
@@ -101,6 +106,83 @@ export function rejudgeReviews(db, { codes = null, leads = false, postings = nul
           selector: report.selector, previous: { state: current.state, decision: current.decision, code: current.code } } });
         report.requeued += 1;
       }
+    });
+  }
+  return report;
+}
+
+// `queue reopen --reason <prefix>...` (audit 2026-11-17): withdrawals made under a rule the user has since voided go back
+// to review. Until then `queue verify` defaulted to the user as actor, so a coordinator's rule skip was stored as the
+// user's decline (skip_owner user, review code user_declined, a review_log 'user' row). Selected: a withdrawn
+// application, never applied, whose skip reason equals or starts with a given prefix and does not start with a
+// provenance userDeclineMarkers entry, whose last status event is that withdrawal (note = skip reason) with no later
+// user action. Applying writes, per application in one transaction: a 'rule_voided' event (withdrawn -> withdrawn,
+// actor review-worker) so the withdrawal is review-owned; skip_owner 'review'; and, per bound posting, the review set
+// due with the rejudge authorization (decision and code cleared, cached judgments dropped; created when missing) plus a
+// review_log replan row { action: 'rule_voided' } that ends the old user log's ownership (src/review/ownership.mjs).
+// The next review run judges it under today's rules; an eligible verdict restores the lead.
+const isUserSource = (event) => {
+  const source = parseJson(event.source_json);
+  return ['user', 'apply'].includes(source.actor) || source.actor !== 'review-worker'
+    && (['user', 'manual', 'event-command'].includes(source.kind) || /^(?:manual_|user_)/.test(event.event_type));
+};
+export function reopenVoidedWithdrawals(db, { reasons, provenance = {}, now, apply = false }) {
+  const prefixes = [reasons ?? []].flat().map((reason) => String(reason ?? '').trim());
+  if (!prefixes.length || prefixes.some((prefix) => !prefix)) throw new Error('Usage: career-journal queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]');
+  const markers = provenance.userDeclineMarkers ?? [];
+  const report = { dryRun: !apply, reasons: prefixes, selected: 0, reopened: 0, byReason: {}, skipped: {}, applications: [] };
+  const chosen = [];
+  for (const app of db.prepare("SELECT * FROM applications WHERE status='withdrawn' AND skip_reason IS NOT NULL ORDER BY created_at,id").all()) {
+    const reason = String(app.skip_reason);
+    const rule = prefixes.find((prefix) => reason === prefix || reason.startsWith(prefix));
+    if (!rule) continue;
+    const skip = (why) => { bump(report.skipped, why); };
+    if (markers.some((marker) => reason.startsWith(marker))) { skip('user_decision'); continue; }
+    if (app.applied_at) { skip('applied'); continue; }
+    const events = db.prepare('SELECT * FROM application_events WHERE application_id=? ORDER BY recorded_at,rowid').all(app.id);
+    const withdrawal = events.filter((event) => event.status_after).at(-1);
+    if (!withdrawal || withdrawal.status_after !== 'withdrawn' || withdrawal.note !== reason) { skip('reason_mismatch'); continue; }
+    const later = events.slice(events.indexOf(withdrawal) + 1);
+    const postings = db.prepare('SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL ORDER BY id').all(app.id).map((row) => row.id);
+    const laterLog = postings.some((id) => db.prepare("SELECT 1 FROM review_log WHERE posting_id=? AND kind='user' AND at>? LIMIT 1").get(id, withdrawal.recorded_at));
+    if (later.some(isUserSource) || laterLog) { skip('later_user_event'); continue; }
+    if (!postings.length) { skip('no_posting'); continue; }
+    const reviews = postings.map((id) => db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(id)).filter(Boolean);
+    if (reviews.some((review) => review.code === 'already_submitted')) { skip('already_submitted'); continue; }
+    if (reviews.some((review) => review.state === 'leased' && review.lease_until && review.lease_until > now)) { skip('leased'); continue; }
+    chosen.push({ app, rule, postings, withdrawal });
+    report.selected += 1;
+    bump(report.byReason, rule);
+    report.applications.push({ applicationId: app.id, company: app.company, role: app.role, skipReason: reason, skipOwner: app.skip_owner });
+  }
+  if (!apply) return report;
+  const owner = 'queue-reopen';
+  for (const { app, rule, postings } of chosen) {
+    atomic(db, () => {
+      const current = db.prepare('SELECT * FROM applications WHERE id=?').get(app.id);
+      if (current.status !== 'withdrawn' || current.skip_reason !== app.skip_reason || current.applied_at) { bump(report.skipped, 'changed'); return; }
+      recordEvent(db, { id: randomUUID(), applicationId: app.id, type: 'rule_voided', observedAt: now, recordedAt: now, title: 'Rule voided: back to review',
+        note: app.skip_reason, statusAfter: 'withdrawn',
+        source: { actor: 'review-worker', kind: 'queue-reopen', voidedRule: rule, previousSkipOwner: app.skip_owner ?? null } }, { withinTransaction: true });
+      db.prepare("UPDATE applications SET skip_owner='review',updated_at=? WHERE id=?").run(now, app.id);
+      for (const id of postings) {
+        let review = db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(id);
+        if (!review) {
+          db.prepare(`INSERT INTO reviews (posting_id,stage,state,lane,flags_json,next_due,first_seen,updated_at) VALUES (?,'fetch','done','new','[]',NULL,?,?)`)
+            .run(id, db.prepare('SELECT first_seen FROM postings WHERE id=?').get(id)?.first_seen ?? now, now);
+          review = db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(id);
+        }
+        const fence = claimItem(db, id, { owner, now });
+        if (!fence) throw new Error(`Review ${id} is leased`);
+        const { judgments: _j, forcedDecision: _f, ...kept } = object(review.evidence_json) ?? {};
+        kept.reopenAuthorization = { authorization: REJUDGE_AUTHORIZATION, at: now, selector: 'rule_voided', fresh: true, rule };
+        db.prepare(`UPDATE reviews SET state='due',stage='fetch',decision=NULL,code=NULL,next_due=?,hold_owner=NULL,hold_since=NULL,lease_owner=NULL,lease_until=NULL,
+          lane=CASE WHEN lane IN ('no_student_signal','out_of_direction') THEN 'new' ELSE lane END,evidence_json=?,updated_at=?
+          WHERE posting_id=? AND lease_owner=? AND lease_generation=?`).run(now, JSON.stringify(kept), now, id, fence.owner, fence.generation);
+        logReview(db, id, { now, stage: 'fetch', kind: 'replan', payload: { action: RULE_VOIDED_ACTION, authorization: REJUDGE_AUTHORIZATION, rule,
+          skipReason: app.skip_reason, applicationId: app.id, previous: { state: review.state, decision: review.decision, code: review.code } } });
+      }
+      report.reopened += 1;
     });
   }
   return report;

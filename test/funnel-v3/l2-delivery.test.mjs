@@ -210,7 +210,7 @@ test('[L2] queue verify on a held item closes its review as a user decision', as
   const db = freshDb();
   const id = posting(db);
   const result = await deliverAs(db, id, UNCLEAR);
-  verifyQueuedRole(db, { id: result.applicationId, result: 'ok', reason: 'checked the posting myself' }, at(1));
+  verifyQueuedRole(db, { id: result.applicationId, result: 'ok', reason: 'checked the posting myself', actor: 'user' }, at(1));
   const review = reviewOf(db, id);
   assert.equal(review.state, 'done');
   assert.equal(review.decision, 'eligible');

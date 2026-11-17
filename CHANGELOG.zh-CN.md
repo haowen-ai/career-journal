@@ -16,6 +16,9 @@
 
 ### 修复
 
+- `queue verify` 默认不再把“不投”记为用户本人的决定。默认操作者是 `coordinator`（按规则跳过：归审查所有，代码取 `--code`，默认 `coordinator_skip`）；用户本人不投时加 `--actor user`。`queue reopen --reason <前缀> [--apply]` 把按已作废规则撤下的申请交回审查，判定可投后恢复为线索。
+- 不限地区品牌的美国岗位如果没写工作学期，不再按地区不符拒绝：由模型判断它是否属于豁免的学期（暑期）。修复前已结案的，用 `review rejudge --code outside_area --exempt-term` 重新排队。
+- 扫描把标题里的 "Graduate Associate"、"Trainee" 和学期加年份（如 "Spring 2027"）算作学生岗位信号；标题写了全职、应届（new grad）、入门级或有经验要求的除外。
 - 审阅或去重撤回的申请（不是用户自己撤回的），记一条 `submitted` 事件即可从 `withdrawn` 改回 `applied`，并清掉原跳过原因。用户自己撤回的仍保持撤回，除非 `event add` 加 `--reopen-user-withdrawal`。`submitted` 与 `application_submitted` 两种事件类型都算。
 
 ### 安全

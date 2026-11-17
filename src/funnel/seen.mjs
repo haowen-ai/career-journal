@@ -13,7 +13,7 @@ import { DEFAULT_INCREMENTAL } from '../config/defaults.mjs';
 
 // ---- Rule refresh and listing signatures (plan 2026-11-17, docs/dev/incremental-rule-refresh.md) ----
 // Bump when classify/ingest code changes what a row becomes: every known listing is then classified once again.
-export const SCAN_RULES_REVISION = 1;
+export const SCAN_RULES_REVISION = 2;
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 // Canonical form of the scan policy: sorted keys, RegExps as /source/flags, functions dropped, the company-size view
 // by its signature() (src/review/company-size.mjs).

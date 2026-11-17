@@ -174,7 +174,7 @@ test('[SMOKE] the new maintenance commands are in their usage text and run again
     const reviewUsage = (await cli('review', 'nope')).err;
     for (const word of ['rejudge', 'settle-backlog', 'hold', 'list [--held] [--json]', 'attach', '--leads', '--apply', '--summary [zh]']) assert.ok(reviewUsage.includes(word), `review usage names ${word}`);
     const queueUsage = (await cli('queue', 'nope')).err;
-    for (const word of ['rescreen [--decide-sizes] [--apply]', 'verify', '--actor user|apply|audit']) assert.ok(queueUsage.includes(word), `queue usage names ${word}`);
+    for (const word of ['rescreen [--decide-sizes] [--apply]', 'verify', '--actor coordinator|user|apply|audit', 'reopen --reason']) assert.ok(queueUsage.includes(word), `queue usage names ${word}`);
     assert.match((await cli('event', 'nope')).err, /--force/);
     const context = await openHomeDatabase(home);
     const app = seedApplication(context.db, { company: 'Example Corp', role: 'Data Science Intern', status: 'applied', appliedAt: T0 });

@@ -86,6 +86,8 @@ export async function redecideReviews(db, { inputs, judges, held, done = false, 
           fit: { ...verdict.fit, note: [verdict.fit?.note, stage.modelDecision.assumption].filter(Boolean).join('. ') } };
       }
       if (!verdict || verdict.escalate) return;
+      // An exempt brand's open term is a question for the forced model decision: a fresh judgment, not a replay.
+      if (verdict.decision === 'unclear' && (verdict.flags ?? []).includes('location_exempt')) return;
       // A replayed judgment never answers a question hold; leave it held untouched.
       if (heldReleaseBlock(row, verdict)) { report.kept += 1; return; }
       const fence = claimItem(db, id, { owner: `redecide-${process.pid}`, now });

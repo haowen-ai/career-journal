@@ -122,6 +122,17 @@ function pastTerm(title, season) {
   return pairs.map((pair) => `${pair.season} ${pair.year}`).join(', ');
 }
 
+// Title-only student signals (audit 2026-11-17): "Graduate Associate", "Trainee", or a work term in the title
+// ("Spring 2027", "Summer Intern 2027"; a graduation year is not a term, see termPairs). A full-time, new-grad,
+// entry-level or experienced title never gets a signal from these.
+const TITLE_STUDENT = /\b(?:graduate\s+associates?|trainees?)\b/i;
+const NOT_STUDENT_TITLE = /\b(?:full[- ]?time|new[- ]?grad(?:uate)?s?|entry[- ]level|experienced)\b/i;
+function titleSignal(title) {
+  const text = String(title ?? '');
+  if (!text || NOT_STUDENT_TITLE.test(text)) return false;
+  return TITLE_STUDENT.test(text) || termPairs(text).length > 0;
+}
+
 function nonLatinShare(title) {
   const letters = title.match(/\p{L}/gu) ?? [];
   if (!letters.length) return 0;
@@ -234,7 +245,7 @@ export function classifyRole(record, { policy = {}, profile, identity: { submitt
   if (record.completeness?.locations !== 'complete') flags.push('partial_locations');
   const signal = [record.title, ...(record.categories ?? []), record.department].some((text) => STUDENT.test(text ?? ''))
     || PROGRAM.test(record.description ?? '') || PROGRAM.test(record.employmentType ?? '')
-    || (record.terms ?? []).some((term) => TERM.test(term));
+    || (record.terms ?? []).some((term) => TERM.test(term)) || titleSignal(record.title);
   if (!signal) flags.push('generic_title');
   const studentSearch = ['internship', 'co-op'].includes(profile?.search?.jobType);
   const engagement = studentSearch && !signal && engagementSignal(record, policy);

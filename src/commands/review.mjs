@@ -19,6 +19,7 @@ import { nightlySummary } from '../review/summary.mjs';
 import { postingLedger } from '../review/ledger.mjs';
 import { matchMailHits } from '../review/mail.mjs';
 import { annotateMail, unhide, deliver, deliveryPolicy, logReview, parseJson } from '../review/deliver.mjs';
+import { exemptTermRejection } from '../review/overrides.mjs';
 import { claimItem, atomic } from '../review/lease.mjs';
 import { userDecided } from '../review/ownership.mjs';
 import { redecideReviews } from '../review/redecide.mjs';
@@ -30,7 +31,7 @@ import { profileOption, scanPolicy } from './scan.mjs';
 
 const usage = ['Usage: career-journal review run|redecide|reclassify|release-holds|rejudge|settle-backlog|hold|bootstrap|list|report|receipt|attach|add|annotate|unhide|resolve|ledger|audit|daily-finalize|eval',
   '  review run [--budget <n>] [--max-fetches <n>] [--deadline-min <m>] [--deadline-at <time>] [--concurrency <n>]   limits optional; omitted or 0 = unbounded',
-  '  review rejudge (--code <a,b> [--company <name>] [--since <date>] [--reclassified [--flag <name>]] | --leads | --posting <id,...>) [--apply]   dry run unless --apply; --reclassified keeps only scan drops that today\'s scan rules would review',
+  '  review rejudge (--code <a,b> [--company <name>] [--since <date>] [--reclassified [--flag <name>]] [--exempt-term] | --leads | --posting <id,...>) [--apply]   dry run unless --apply; --reclassified keeps only scan drops that today\'s scan rules would review; --exempt-term (with --code outside_area) keeps only location-exempt brands\' rejections with a US office and no stated term',
   '  review settle-backlog [--apply] [--profile <path>]   dry run unless --apply',
   '  review hold --posting <id> --code <code> --reason <text>',
   '  review list [--held] [--json]',
@@ -142,11 +143,19 @@ export async function reviewCommand(parsed, io, runtime = {}) {
           ? scanReviewable(context.db, { policy: await scanPolicy(context), profile: await loadScanProfile(context.root, { path: profileOption(parsed) }),
             flag: options.flag === undefined ? null : required(options.flag, '--flag') }) : null;
         if (options.flag !== undefined && !reviewable) throw new Error('--flag needs --reclassified');
+        // --exempt-term (audit 2026-11-17): only location-exempt brands' outside_area rows with a US office and no term.
+        let filter = null;
+        if (options['exempt-term'] === true) {
+          const codes = options.code === undefined ? [] : listOption(options.code, '--code');
+          if (codes.length !== 1 || codes[0] !== 'outside_area') throw new Error('--exempt-term needs --code outside_area');
+          const aliases = deliveryPolicy(inputs).companyAliases ?? {};
+          filter = Object.assign((row) => exemptTermRejection(row, { overrides: inputs.overrides, aliases }), { label: 'exempt_term' });
+        }
         emit(rejudgeReviews(context.db, { now, apply, reviewable, retryNow: options['retry-now'] === true, companyAliases: deliveryPolicy(inputs).companyAliases ?? {},
           codes: options.code === undefined ? null : listOption(options.code, '--code'), leads: options.leads === true,
           postings: options.posting === undefined ? null : listOption(options.posting, '--posting'),
           company: options.company === undefined ? null : required(options.company, '--company'),
-          since: options.since === undefined ? null : required(options.since, '--since') }));
+          since: options.since === undefined ? null : required(options.since, '--since'), filter }));
         return 0;
       }
       case 'settle-backlog': {

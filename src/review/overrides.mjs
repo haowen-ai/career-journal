@@ -213,6 +213,18 @@ function exemptWindow(window, policy, overrides) {
   return inPerson.length > 0 && inPerson.every((key) => window.areas?.includes(key));
 }
 
+// `review rejudge --code outside_area --exempt-term` (audit 2026-11-17): a settled outside_area rejection of a
+// location-exempt brand whose stored rejection evidence has no work term and at least one US office. Before the fix
+// such a posting kept outside_area; a fresh judgment now asks the forced model decision about its term.
+export function exemptTermRejection(row, { overrides, aliases = {} } = {}) {
+  if (row?.code !== 'outside_area' || !locationExempt(row.company, overrides, aliases)) return false;
+  let evidence;
+  try { evidence = JSON.parse(row.evidence_json ?? '{}')?.evidence; } catch { return false; }
+  const area = (Array.isArray(evidence) ? evidence : []).filter((item) => item?.code === 'outside_area');
+  return area.length > 0 && area.every((item) => item.term == null)
+    && area.some((item) => (item.offices ?? []).some((office) => usPlace(office?.place)));
+}
+
 // Jev split: a rejection on place alone (no other dimension below its reject threshold).
 export function jevPlaceOnly(probabilities, thresholds) {
   const reject = thresholds?.reject ?? {};
@@ -242,6 +254,21 @@ export function exemptVerdict({ verdict, company, overrides, aliases, snapshotTe
   };
   const exemptJudgment = { ...judgment, alternatives: (judgment.alternatives ?? []).map((alternative) => ({ ...alternative, offices: (alternative.offices ?? []).map(relabel) })) };
   const replay = decide({ snapshotText, judgment: exemptJudgment, facts, policy: exemptPolicy, tier, firstSeen, jobType });
+  const flagged = (value) => ({ ...value, flags: [...new Set([...(value.flags ?? []), 'location_exempt'])] });
+  // Audit 2026-11-17: with the exemption only the work term is open (the posting states none). The exemption covers
+  // the exempt windows only (summer under the user's rules), so the term is not assumed: the question goes to the
+  // forced model decision, and names the exemption, which the judge's prompt does not carry.
+  if (replay.decision === 'unclear' && replay.code === 'term_or_area' && !replay.escalate) {
+    const offices = [...new Set(exemptJudgment.alternatives.flatMap((alternative) => alternative.offices)
+      .filter((office) => office?.area === EXEMPT_AREA).map((office) => office.place))];
+    if (offices.length) return flagged({ ...replay, question: exemptQuestion(company, windows, offices) });
+  }
   if (replay.decision !== 'eligible' && !(tier === 'primary' && replay.escalate)) return verdict;
-  return { ...replay, flags: [...new Set([...(replay.flags ?? []), 'location_exempt'])] };
+  return flagged(replay);
+}
+
+function exemptQuestion(company, windows, offices) {
+  const named = windows.map((window) => [(window.termKinds ?? []).join('/') || window.id, window.year].filter((part) => part != null).join(' ')).join(' or ');
+  return `${company} is on your location-exempt list: a ${named} role at any US office is acceptable; any other work term keeps the normal areas. `
+    + `The posting does not state its work term. Decide eligible only if this is a ${named} role at ${offices.join('; ')}.`;
 }

@@ -19,12 +19,13 @@ import { duplicateOfSubmitted, submittedApplications, withdrawDuplicateLead } fr
 import { loadUserOverrides, withOverrides } from '../review/overrides.mjs';
 import { deliver, restoredVerdict } from '../review/deliver.mjs';
 import { claimItem } from '../review/lease.mjs';
+import { reopenVoidedWithdrawals } from '../review/backlog.mjs';
 import { submittedApplicationIndex, submittedDuplicate, submittedKeysOf, identityOptionsOf, suspectIndex, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG } from '../funnel/identity.mjs';
 import { normalizeText } from '../scan/text.mjs';
 import { configuredDecisionAdapters } from './email.mjs';
 import { profileOption } from './scan.mjs';
 
-const usage = 'Usage: career-journal queue list [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor user|apply|audit] [--code <code> (with --actor audit)] | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--json] | queue rescreen --only dedup [--apply] [--json]';
+const usage = 'Usage: career-journal queue list [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor coordinator|user|apply|audit (default coordinator)] [--code <code> (with --actor audit or coordinator)] | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--json] | queue rescreen --only dedup [--apply] [--json] | queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]';
 const FIT_ORDER = Object.freeze({ high: 0, medium: 1, low: 2 });
 
 const queueSelect = `SELECT id, company, role, job_url jobUrl, status, source, source_id sourceId, location,
@@ -219,7 +220,9 @@ export function listQueue(db, profile = null, { direction = null, companyAliases
       || Boolean(left.suspectedDuplicateOf) - Boolean(right.suspectedDuplicateOf) || compareInTimezone(left, right, profile?.timezone));
 }
 
-export const VERIFY_ACTORS = Object.freeze(['user', 'review-worker', 'apply', 'audit']);
+export const VERIFY_ACTORS = Object.freeze(['coordinator', 'user', 'review-worker', 'apply', 'audit']);
+// A coordinator skip (the default) applies a rule; it is review-owned like an audit's, never the user's own decision.
+export const COORDINATOR_SKIP_CODE = 'coordinator_skip';
 
 function required(value, name) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`);
@@ -237,13 +240,18 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
     catch { throw new Error('deadline must be an ISO 8601 timestamp with a UTC offset, such as 2026-10-15T23:59:00-04:00'); }
   } else if (input.deadline === true) throw new Error('--deadline requires a timestamp');
   const skip = result === 'skip';
-  // Who decided: the user (default), the review worker, an apply session (terminal like the user) or an
-  // automated audit (review-owned, code from --code; an explicit rejudge may re-queue it, a normal run never restores it).
-  const actor = input.actor == null ? 'user' : String(input.actor);
+  // Who decided: the coordinator applying a rule (default; review-owned, code from --code or coordinator_skip), the
+  // user (--actor user), the review worker, an apply session (terminal like the user) or an automated audit
+  // (review-owned, code from --code). A review-owned skip may be re-queued by an explicit rejudge; a normal run never restores it.
+  // Audit 2026-11-17: the default was 'user', which froze rule-based coordinator skips as user declines.
+  const actor = input.actor == null || input.actor === true ? 'coordinator' : String(input.actor);
   if (!VERIFY_ACTORS.includes(actor)) throw new Error(`actor must be one of ${VERIFY_ACTORS.join(', ')}`);
-  const code = input.code == null || input.code === true ? null : String(input.code).trim();
-  if (actor === 'audit' && skip && !/^[a-z][a-z0-9_]*$/.test(code ?? '')) throw new Error('--actor audit needs --code <code> (lowercase letters, digits and _)');
-  if (code && actor !== 'audit') throw new Error('--code is only for --actor audit');
+  const given = input.code == null || input.code === true ? null : String(input.code).trim();
+  if (actor === 'audit' && skip && !/^[a-z][a-z0-9_]*$/.test(given ?? '')) throw new Error('--actor audit needs --code <code> (lowercase letters, digits and _)');
+  if (given && !['audit', 'coordinator'].includes(actor)) throw new Error('--code is only for --actor audit or coordinator');
+  if (given && !/^[a-z][a-z0-9_]*$/.test(given)) throw new Error('--code must be lowercase letters, digits and _');
+  const automated = actor === 'audit' || actor === 'coordinator';
+  const code = given ?? (actor === 'coordinator' && skip ? COORDINATOR_SKIP_CODE : null);
   const userOwned = actor === 'user' || actor === 'apply';
   const application = db.prepare('SELECT id, status FROM applications WHERE id = ?').get(id);
   if (!application) throw new Error('Application not found');
@@ -258,8 +266,8 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
         .run(skip ? (userOwned ? 'user' : 'review') : null, deadline, userOwned ? 'user' : 'review', deadline, 'datetime', id);
       for (const posting of db.prepare('SELECT id FROM postings WHERE application_id=?').all(id)) {
         db.prepare("UPDATE reviews SET state='done',decision=?,code=?,hold_owner=NULL,hold_since=NULL,next_due=NULL,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE posting_id=?")
-          .run(skip ? 'not_eligible' : 'eligible', skip ? (actor === 'audit' ? code : 'user_declined') : null, now, posting.id);
-        if (skip && actor === 'audit') {
+          .run(skip ? 'not_eligible' : 'eligible', skip ? (automated ? code : 'user_declined') : null, now, posting.id);
+        if (skip && automated) {
           db.prepare("UPDATE reviews SET evidence_json=json_set(COALESCE(NULLIF(evidence_json,''),'{}'),'$.provenance','automated','$.audit',json(?)) WHERE posting_id=?")
             .run(JSON.stringify({ code, reason, at: now }), posting.id);
         }
@@ -285,6 +293,12 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
     throw error;
   }
   return db.prepare(`${queueSelect} WHERE id = ?`).get(id);
+}
+
+async function readOptionalJson(file) {
+  let text;
+  try { text = await readFile(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  return JSON.parse(text);
 }
 
 function positiveLimit(value) {
@@ -545,17 +559,35 @@ async function queueProfile(home, parsed) {
 }
 
 export async function queueCommand(parsed, io, runtime = {}) {
-  if (!['list', 'siblings', 'verify', 'score', 'rescreen'].includes(parsed.subcommand)) throw new Error(usage);
+  if (!['list', 'siblings', 'verify', 'score', 'rescreen', 'reopen'].includes(parsed.subcommand)) throw new Error(usage);
   const home = parsed.options.home ?? process.cwd();
-  const profile = ['verify', 'rescreen'].includes(parsed.subcommand) ? null : await queueProfile(home, parsed);
+  const profile = ['verify', 'rescreen', 'reopen'].includes(parsed.subcommand) ? null : await queueProfile(home, parsed);
   if (parsed.subcommand === 'score' && !profile) throw new Error('queue score needs the search profile; complete the profile interview first, or pass --profile <path>.');
   const limit = parsed.subcommand === 'score' ? positiveLimit(parsed.options.limit) : null;
   // Argument combinations are checked before anything runs (no size decision, no database write).
   const only = parsed.subcommand === 'rescreen' && parsed.options.only !== undefined ? String(parsed.options.only) : null;
   if (only !== null && only !== 'dedup') throw new Error(`queue rescreen --only takes dedup. ${usage}`);
   if (only && parsed.options['decide-sizes'] !== undefined) throw new Error(`--decide-sizes does not go with --only dedup (the dedup sweep decides no company size). ${usage}`);
+  const reasons = parsed.subcommand === 'reopen' ? [parsed.options.reason ?? []].flat().filter((reason) => reason !== true) : null;
+  if (reasons && (!reasons.length || reasons.some((reason) => typeof reason !== 'string' || !reason.trim()))) throw new Error(`queue reopen needs --reason <skip reason prefix>. ${usage}`);
   const context = await openHomeDatabase(home);
   try {
+    if (parsed.subcommand === 'reopen') {
+      // Withdrawals made under a rule the user has since voided go back to review (src/review/backlog.mjs).
+      const now = runtime.now?.() ?? new Date().toISOString();
+      const apply = parsed.options.apply === true;
+      if (apply && context.db.prepare("SELECT run_id FROM runs WHERE kind IN ('scan','review') AND status='running' AND heartbeat_at>=?").get(new Date(Date.parse(now) - 600000).toISOString())) {
+        io.out(JSON.stringify({ status: 'busy', reason: 'a scan or review run is active' })); return 75;
+      }
+      const provenance = await readOptionalJson(path.join(path.resolve(home), '.career-journal', 'profile', 'review-provenance.json')) ?? {};
+      const report = reopenVoidedWithdrawals(context.db, { reasons, provenance, now, apply });
+      if (parsed.options.json) io.out(JSON.stringify(report, null, 2));
+      else {
+        for (const item of report.applications) io.out([item.applicationId, item.company, item.role, item.skipOwner ?? '-', item.skipReason].join('\t'));
+        io.out(`${report.selected} withdrawals under a voided rule${report.dryRun ? ' (dry run, nothing written; --apply returns them to review)' : `, ${report.reopened} returned to review`}; skipped ${JSON.stringify(report.skipped)}`);
+      }
+      return 0;
+    }
     if (parsed.subcommand === 'rescreen') {
       let sizeDecisions = null;
       if (parsed.options['decide-sizes'] === true) sizeDecisions = await decideLeadSizes(context.db, home, runtime);
