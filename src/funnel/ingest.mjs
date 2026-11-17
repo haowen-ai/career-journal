@@ -146,6 +146,7 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     const remember = seen ? db.prepare('INSERT OR IGNORE INTO seen_ids (source,partition,listing_id,url,first_seen_at,first_run_id) VALUES (?,?,?,?,?,?)') : null;
     // Plan 2026-11-17: every enumerated row marks its id as present; a classified row stamps the rules it was classified
     // under, its signature and its posting; a deferred row clears its rules hash so the next run reads it with details.
+    const recordSizeDrop = db.prepare('INSERT OR IGNORE INTO scan_size_drops (company,first_dropped_at) VALUES (?,?)');
     const touchSeen = seen ? db.prepare('UPDATE seen_ids SET last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
     const deferSeen = seen ? db.prepare('UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
     const stampSeen = seen ? db.prepare(`UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
@@ -185,6 +186,8 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
         }
       }
       const classification = classifyRole(record, { policy, profile });
+      // A company the scan dropped as small: if it stops being small, the scan rules hash changes (src/funnel/seen.mjs).
+      if (classification.code === 'company_small') recordSizeDrop.run(record.company, now);
       const counted = countOnly(db, record, classification, context);
       if (counted) {
         stamp?.(counted.known);

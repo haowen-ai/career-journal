@@ -62,6 +62,18 @@ test('a rule change re-applies to known ids: a counted-only size drop becomes a 
   assert.equal(after.counts.skippedKnown, 2, 'restamped: skipping resumes');
 });
 
+test('a learned size corrected in place (decided small → large) re-applies to the skipped ids', async () => {
+  const db = freshDb();
+  const tiny = (n) => role(n, { company: 'Tiny Co' });
+  const learned = (size) => ({ ...SCREENING_POLICY, companySizes: companySizes({ decided: [{ company: 'Tiny Co', size }] }) });
+  await boardScan(db, 'scan-1', T0, [tiny(1)], { policy: learned('small') });
+  assert.equal((await boardScan(db, 'scan-2', at(1), [tiny(1)], { policy: learned('small') })).counts.skippedKnown, 1);
+  const corrected = await boardScan(db, 'scan-3', at(2), [tiny(1)], { policy: learned('large') });
+  assert.equal(corrected.counts.skippedKnown, 0);
+  assert.equal(postingsOf(db, 'Tiny Co'), 1);
+  assert.equal((await boardScan(db, 'scan-4', at(3), [tiny(1)], { policy: learned('large') })).counts.skippedKnown, 1, 'stable afterwards');
+});
+
 test('a partial read after a rule change leaves the unread id stale: it is classified when it is read', async () => {
   const db = freshDb();
   const tiny = (n) => role(n, { company: 'Tiny Co' });
@@ -198,6 +210,18 @@ test('prune keeps the latest sighting and observation of a posting still in the 
     assert.equal(sightingsOf(1), 1, 'still listed: its current record survives');
     assert.equal(observationsOf(1), 1);
     assert.equal(sightingsOf(2), 0, 'gone from the list: the old 45-day rule');
+  });
+});
+
+test('prune keeps the current sighting when the list stays unreadable after its baseline run row expired', async () => {
+  await withHome(async ({ home, db }) => {
+    await boardScan(db, 'scan-1', T0, [role(1)]);
+    await boardScan(db, 'scan-2', at(1), [role(1)]);
+    // The list then fails for months: the baseline stays at scan-2, whose runs row retention removes after 90 days.
+    await prune(db, home, { now: at(100), policy: retentionPolicy({}), dryRun: false });
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM runs WHERE run_id='scan-2'").get().n, 0);
+    await prune(db, home, { now: at(101), policy: retentionPolicy({}), dryRun: false });
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM observation_sightings').get().n, 1, 'the current record survives');
   });
 });
 

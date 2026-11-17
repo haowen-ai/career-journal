@@ -24,7 +24,8 @@
    `signature()`: enabled, the explicit large/small lists, defenseExcluded, and the companies whose learned decision
    flipped from small to not-small. Plain learned additions (unknown → small or unknown → large) do not change it: an
    unknown size is never a scan drop, so those rows were stored and are handled by the review stage; hashing them
-   would force a full pass every night.
+   would force a full pass every night. Review fix: the hash also takes every company the scan once dropped as small
+   (table `scan_size_drops`) that is no longer small, so an in-place correction of `decided[]` small → large counts.
    Each `seen_ids` row stores the `rules_hash` it was last classified under. A known id is skipped only when its
    `rules_hash` equals the current one (and the signature matches, step 2). So a partial or failed read after a rule
    change cannot stamp unread ids as current: each id is re-classified the next time it is actually read.
@@ -63,7 +64,7 @@
    the counted-only known posting), `last_seen_at`, `last_run_id`; every enumerated row (skipped or not) updates
    `last_seen_at`. `prune` keeps the latest sighting of each (posting_id, source, partition) when a `seen_ids` row of
    that posting, source and partition has `last_seen_at >=` the start time of the list's latest baseline run
-   (`seen_baselines.run_id` → `runs.started_at`), i.e. it was present in the latest completed read of that list. That
+   (`seen_baselines.run_started_at`, stored durably because `runs` rows expire after 90 days), i.e. it was present in the latest completed read of that list. That
    sighting keeps its observation (the observation delete already spares observations a sighting references).
    Limitation: rows an early-stopped list never reached have no presence information and keep the old 45-day rule.
 4. **Receipt numbers.** `nightlyCounts` adds `newIds` (scan `counts.new`), `newPostings`, `skippedKnown`. The line

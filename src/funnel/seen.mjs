@@ -29,8 +29,17 @@ function canonical(value) {
 }
 // Every scan input that decides what a row becomes: the scan policy (scanPolicy in src/commands/scan.mjs), the search
 // profile and the code revision. A seen listing classified under another hash is classified again when next read.
-export function scanRulesHash({ policy = {}, profile } = {}) {
-  return sha(JSON.stringify(canonical({ revision: SCAN_RULES_REVISION, policy, search: profile?.search ?? null })));
+// `relaxedSizes`: companies the scan once dropped as small that are no longer small (relaxedSizeDrops), so a size
+// correction in place in company-size.json (decided[] small → large) is a rule change too.
+export function scanRulesHash({ policy = {}, profile, relaxedSizes = [] } = {}) {
+  return sha(JSON.stringify(canonical({ revision: SCAN_RULES_REVISION, policy, search: profile?.search ?? null, relaxedSizes: [...relaxedSizes].sort() })));
+}
+export function relaxedSizeDrops(db, policy = {}) {
+  const sizes = policy.companySizes;
+  if (!sizes?.sizeOf) return [];
+  const gateOn = sizes.enabled !== false;
+  return db.prepare('SELECT company FROM scan_size_drops ORDER BY company').all().map((row) => row.company)
+    .filter((company) => !gateOn || sizes.sizeOf(company) !== 'small');
 }
 
 // Sources whose providers may deliver a known listing without its detail fields (the CareerOps known-listings file).
@@ -108,9 +117,9 @@ const completeRead = (item) => ['ok', 'empty'].includes(item.status) && !item.tr
 // lists whose batches this run wrote. A list read with no rows needs no batch. With `rulesHash`, a complete read stamps
 // the list's rules_hash (early stop may resume); a list with a deferred listing (`deferred`, list keys) is cleared, so
 // the next run reads it to its end; any other read keeps the stored value.
-export function recordBaselines(db, { runId, now, sources, ingested, rulesHash, deferred = new Set() }) {
-  const write = db.prepare(`INSERT INTO seen_baselines (source,partition,run_id,completed_at,rules_hash) VALUES (?,?,?,?,?)
-    ON CONFLICT(source,partition) DO UPDATE SET run_id=excluded.run_id,completed_at=excluded.completed_at,
+export function recordBaselines(db, { runId, now, startedAt = null, sources, ingested, rulesHash, deferred = new Set() }) {
+  const write = db.prepare(`INSERT INTO seen_baselines (source,partition,run_id,completed_at,run_started_at,rules_hash) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(source,partition) DO UPDATE SET run_id=excluded.run_id,completed_at=excluded.completed_at,run_started_at=excluded.run_started_at,
     rules_hash=CASE WHEN ? THEN excluded.rules_hash ELSE seen_baselines.rules_hash END`);
   const clear = db.prepare('UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=?');
   let recorded = 0;
@@ -119,7 +128,7 @@ export function recordBaselines(db, { runId, now, sources, ingested, rulesHash, 
     if (!ingested.has(keyOf(item.source, item.partition)) && Number(item.rawCount ?? item.count ?? 0) > 0) continue;
     const isDeferred = deferred.has(keyOf(item.source, item.partition));
     const stamp = rulesHash != null && !isDeferred && completeRead(item);
-    write.run(item.source, item.partition, runId, now, stamp ? rulesHash : null, stamp || isDeferred ? 1 : 0);
+    write.run(item.source, item.partition, runId, now, startedAt, stamp ? rulesHash : null, stamp || isDeferred ? 1 : 0);
     recorded += 1;
   }
   for (const key of deferred) {

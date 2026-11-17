@@ -11,7 +11,7 @@ import { fetchCareerOpsRoles } from './sources/careerops.mjs';
 import { DEFAULT_SIMPLIFY_TIMEOUT_MS, fetchSimplify, simplifyUrls } from './sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
 import { assertScanOwner } from '../funnel/scan-lease.mjs';
-import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
+import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, relaxedSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
 import { previousLaneWeights } from './lane-weights.mjs';
 
 // All configured partitions are collected in order; each starts only before the deadline.
@@ -109,7 +109,7 @@ export async function runScan(options) {
     const baselines = incremental?.enabled ? baselinedLists(db) : new Set();
     // Plan 2026-11-17: the rules every row of this run is classified under; a seen id classified under other rules is
     // classified again, and a list's early stop waits for a complete read under these rules.
-    const rulesHash = scanRulesHash({ policy, profile });
+    const rulesHash = scanRulesHash({ policy, profile, relaxedSizes: relaxedSizeDrops(db, policy) });
     const deferredLists = new Set();
     const ingestedLists = new Set();
     const ingest = [];
@@ -214,7 +214,7 @@ export async function runScan(options) {
       const status = attempted.length && attempted.every((item) => item.status === 'error') ? 'failed'
         : sources.some((item) => item.alert && expectedKeys.has(`${item.source}\0${item.partition}`)) ? 'partial' : 'ok';
       // Lists read in full by this finished run are baselined; from the next run on they skip known listings.
-      recordBaselines(db, { runId, now: finishedAt, sources, ingested: ingestedLists, rulesHash, deferred: deferredLists });
+      recordBaselines(db, { runId, now: finishedAt, startedAt: now, sources, ingested: ingestedLists, rulesHash, deferred: deferredLists });
       // Watermarks move to this run's start: rows posted while it ran are read again by the next one.
       advanceWatermarks(db, { runId, startedAt: now, sources, ingested: ingestedLists });
       const summary = { runId, status, dryRun: false, sources, alerts, counts, ingest, ...(warnings.length ? { warnings } : {}) };
