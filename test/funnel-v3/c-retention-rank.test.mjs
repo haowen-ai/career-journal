@@ -407,6 +407,25 @@ test('[C] prune is a dry run unless --apply', async () => {
   });
 });
 
+test('[C] prune --apply truncates the write-ahead log even while another connection stays open', async () => {
+  const { createRuntime } = await import('../../src/runtime/create-runtime.mjs');
+  const { runCli } = await import('../../src/cli/main.mjs');
+  const runtime = createRuntime({ root: process.cwd(), version: 'test' });
+  await withHome(async ({ home, db, dataDir }) => {
+    // The open context stands in for the long-running dashboard: with a connection open, closing the
+    // prune connection does not checkpoint, and the WAL keeps its high-water size (2026-11-16: 1.7 GB).
+    db.exec('CREATE TABLE IF NOT EXISTS wal_filler (b BLOB)');
+    const insert = db.prepare('INSERT INTO wal_filler (b) VALUES (randomblob(65536))');
+    db.exec('BEGIN'); for (let i = 0; i < 64; i += 1) insert.run(); db.exec('COMMIT');
+    const wal = path.join(dataDir, 'career-journal.db-wal');
+    assert.ok((await stat(wal)).size > 2_000_000, 'the fixture grew the WAL');
+    const io = memoryIO();
+    assert.equal(await runCli(['prune', '--home', home, '--apply', '--json'], io, runtime), 0, io.stderr);
+    assert.ok((await stat(wal)).size < 1_000_000, `WAL truncated after --apply (${(await stat(wal)).size} bytes)`);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM wal_filler').get().n, 64, 'no data lost');
+  });
+});
+
 // ------------------------------------------------------------------------------- C3
 
 test('[C] tabTitle picks the first remaining action in priority order', async () => {

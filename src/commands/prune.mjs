@@ -41,6 +41,12 @@ export async function pruneCommand(parsed, io) {
     const finished = new Date().toISOString();
     if (started) db.prepare("UPDATE runs SET status = 'ok', finished_at = ?, heartbeat_at = ?, receipt_json = ? WHERE run_id = ?")
       .run(finished, finished, JSON.stringify({ status: 'ok', counts: result.removed }), runId);
+    // The long-running dashboard keeps a connection open, so SQLite never checkpoints on close and the WAL
+    // keeps its high-water size (2026-11-16: 1.7 GB beside a 2 GB database). Truncate it after an applied prune;
+    // a busy result (an open read transaction) only means the next night tries again.
+    if (started) {
+      try { db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get(); } catch { /* retried by the next prune */ }
+    }
     io.out(JSON.stringify(result, null, 2));
     return 0;
   } catch (error) {
