@@ -25,18 +25,45 @@ function headingKind(line) {
   return null;
 }
 
-// An HTML snapshot (often one long line) is read with each block container tag turned into a line break and
-// every other tag blanked, padded to the same length so offsets still index the original text. A <br> inside
-// one item is not a clause end: "X<br>or Y" stays one clause.
-const BLOCK_TAG = /<\/?(?:p|div|li|ul|ol|h[1-6]|tr|table|section)\b[^>]*>/gi;
+// HTML snapshots (often one long line) are read through two views of the same length as the original, so
+// offsets index the original text in both. Block containers (p, li, div, ul, ol, h1-h6, tr, table, section)
+// end a line in both views. Soft breaks (<br>, <strong>, <b>) end a line in the section view, so a heading
+// written as "Education<br>…" or "<strong>Education</strong> …" still starts a section. In the clause view a
+// soft break ends a line only next to such a heading line; otherwise it is a space, so "X<br>or Y" stays one
+// clause. Every other tag is blanked.
+const HTML_HINT = /<\/?(?:p|div|li|ul|ol|h[1-6]|tr|table|section|br)\b[^>]*>/i;
+const LINE_TAG = /<\/?(?:p|div|li|ul|ol|h[1-6]|tr|table|section)\b[^>]*>|<\/?(?:br|strong|b)\b[^>]*>/gi;
+const SOFT_BREAK = /^<\/?(?:br|strong|b)\b/i;
 const blankTags = (text) => text.replace(/<\/?[a-z][^>]*>/gi, (tag) => ' '.repeat(tag.length));
-function lineView(text) {
-  if (!/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|section)\b[^>]*>/i.test(text)) return text;
-  return blankTags(text.replace(BLOCK_TAG, (tag) => `${' '.repeat(tag.length - 1)}\n`));
+const viewCache = { text: null, views: null };
+
+function views(text) {
+  if (viewCache.text === text) return viewCache.views;
+  let result = { section: text, clause: text };
+  if (HTML_HINT.test(text)) {
+    const softBreaks = [];
+    const section = blankTags(text.replace(LINE_TAG, (tag, index) => {
+      if (SOFT_BREAK.test(tag)) softBreaks.push(index + tag.length - 1);
+      return `${' '.repeat(tag.length - 1)}\n`;
+    }));
+    const clause = section.split('');
+    const lineAround = (newline, before) => {
+      const start = before ? section.lastIndexOf('\n', newline - 1) + 1 : newline + 1;
+      const end = before ? newline : (section.indexOf('\n', newline + 1) + 1 || section.length + 1) - 1;
+      return section.slice(start, end);
+    };
+    for (const newline of softBreaks) {
+      if (headingKind(lineAround(newline, true)) === null && headingKind(lineAround(newline, false)) === null) clause[newline] = ' ';
+    }
+    result = { section, clause: clause.join('') };
+  }
+  viewCache.text = text;
+  viewCache.views = result;
+  return result;
 }
 
 export function segmentSections(text) {
-  text = lineView(String(text));
+  text = views(String(text)).section;
   const sections = [];
   let offset = 0;
   for (const line of text.split('\n')) {
@@ -52,9 +79,10 @@ export function segmentSections(text) {
 }
 
 export function clauseAt(text, offset) {
-  text = lineView(String(text));
+  const raw = String(text);
+  text = views(raw).clause;
   if (!Number.isInteger(offset) || offset < 0 || offset > text.length) throw new RangeError('Clause offset must be inside the snapshot');
-  const section = segmentSections(text).find((item) => item.start <= offset && offset < item.end) ?? { start: 0, end: text.length };
+  const section = segmentSections(raw).find((item) => item.start <= offset && offset < item.end) ?? { start: 0, end: text.length };
   const lines = [];
   let position = section.start;
   for (const line of text.slice(section.start, section.end).split('\n')) {
@@ -133,13 +161,34 @@ export function findQuote(text, quote) {
   return { start, end, text: text.slice(start, end) };
 }
 
+// Mandatory triggers and soft markers, by position within each part of a clause (split on ";" and sentence
+// ends). A part is mandatory when a trigger comes before its first soft marker, unless a soft marker is the
+// part's predicate ("… is a plus"). Attributive "a preferred graduation date" is not a soft marker.
+const TRIGGER = /\b(?:must|required|(?:currently )?enrolled in)\b/i;
+const SOFT = /\b(?:preferred|preferably|optional|nice.to.have|bonus|a plus|an advantage|advantageous|ideally|desired|desirable|not required|could (?:include|be required)|depending on the role)\b/i;
+const ATTRIBUTIVE = /\b(?:a|an|the|with|our|your|their)\s+(?:preferred|desired)\s+(?=\w)/gi;
+const SOFT_PREDICATE = /\b(?:is|are|would be|will be|considered)\s+(?:also\s+)?(?:a plus|preferred|desired|desirable|nice.to.have|a bonus|an advantage|advantageous|optional|not required|helpful|beneficial)\b/i;
+function clauseWording(main) {
+  const parts = main.replace(ATTRIBUTIVE, (match) => ' '.repeat(match.length)).split(/;|(?<=[.!?])\s+/);
+  let mandatory = false; let soft = false; let trigger = false;
+  for (const part of parts) {
+    const t = part.search(TRIGGER);
+    const m = part.search(SOFT);
+    if (t >= 0) trigger = true;
+    if (m >= 0) soft = true;
+    if (t >= 0 && (m < 0 || t < m) && !SOFT_PREDICATE.test(part)) mandatory = true;
+  }
+  return { mandatory, soft, trigger };
+}
+
 export function validateCriterion(text, criterion, facts) {
   const found = findQuote(text, criterion?.quote);
   const base = { valid: false, reason: 'quote_not_found', section: null, clause: null, confirmedConflict: false };
   if (!found) return base;
-  text = lineView(String(text));
-  const section = segmentSections(text).find((item) => item.start <= found.start && found.start < item.end)?.kind ?? 'unknown';
-  let clause = clauseAt(text, found.start);
+  const raw = String(text);
+  text = views(raw).clause;
+  const section = segmentSections(raw).find((item) => item.start <= found.start && found.start < item.end)?.kind ?? 'unknown';
+  let clause = clauseAt(raw, found.start);
   // A whole prose line may contain several sentences. Keep fragments and
   // partial wrapped bullets subject to the whole-clause check below.
   const lineStart = text.lastIndexOf('\n', found.start - 1) + 1;
@@ -156,12 +205,17 @@ export function validateCriterion(text, criterion, facts) {
   while (/\([^()]*\)/.test(main)) main = main.replace(/\([^()]*\)/g, '');
   const softWording = /\b(?:preferred|optional|nice.to.have|bonus(?: points)?|not required|a plus)\b\s*[.!?]?\s*$/i.test(main)
     || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main);
-  // A section label alone never drops a clause with mandatory wording: heading detection can mislabel a
-  // section, so such a clause goes through the clause and fact checks below and holds if they cannot confirm.
-  // Under a preferred heading a soft marker anywhere in the clause wins over mandatory wording.
-  const softAnywhere = /\b(?:preferred|preferably|optional|nice.to.have|bonus|a plus|an advantage|advantageous|ideally|desired|desirable|not required)\b/i.test(main);
-  const mandatoryWording = !softAnywhere && /\b(?:must|required|(?:currently )?enrolled in)\b/i.test(main);
-  if (softWording || (section === 'preferred' && !mandatoryWording)) return { ...result, reason: 'non_mandatory' };
+  const wording = clauseWording(main);
+  if (section === 'preferred') {
+    // Heading detection can mislabel a section, so a preferred label alone never drops a clause whose
+    // mandatory wording comes first. A degree conflict that mixes in any mandatory wording is held for a
+    // person (unclear) rather than passed or confirmed on the label.
+    if (!wording.mandatory) {
+      if (criterion.key === 'degree' && criterion.status === 'conflicts' && wording.trigger) return { ...result, reason: 'soft_and_mandatory' };
+      return { ...result, reason: 'non_mandatory' };
+    }
+    if (criterion.key === 'degree' && criterion.status === 'conflicts' && wording.soft) return { ...result, reason: 'soft_and_mandatory' };
+  } else if (softWording && !wording.mandatory) return { ...result, reason: 'non_mandatory' };
   if (criterion.status !== 'conflicts') return result;
   const body = normalizeQuote(clauseBody(clause.text)).trim();
   const quote = normalizeQuote(clauseBody(blankTags(criterion.quote))).trim();

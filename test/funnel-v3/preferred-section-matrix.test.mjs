@@ -1,0 +1,58 @@
+// One table of every known preferred-section / mandatory-wording / HTML-break case, decided end to end at the
+// escalation tier for a master's candidate. Each row is its own test so a run lists pass/fail per case.
+// Employers, places and facts are invented; shapes follow captured live snapshots and review counterexamples.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { load } from '../../test-utils/funnel-v3.mjs';
+import { FACTS, REVIEW_POLICY, SNAPSHOTS, JUDGMENTS } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { HEAD, decided, conflict, CURRENTLY_PURSUING, EDUCATION_AFTER_PREFERRED, MUST_BE_ENROLLED, REQUIRED_EDUCATION_AFTER_PREFERRED, ENROLLED_JUNIOR, ONE_LINE_HTML, TEN_WEEKS } from '../../test-utils/preferred-section-fixtures.mjs';
+
+const decideModule = () => load('B2', './src/review/decide.mjs', ['decide']);
+const clausesModule = () => load('B2', './src/review/clauses.mjs', ['validateCriterion']);
+
+const preferred = (bullet) => `${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• ${bullet}\n• Experience with Tableau.\n`;
+const required = (bullet) => `${HEAD}Required Qualifications\n• ${bullet}\n• Proficiency in SQL.\n`;
+const html = (body) => `${HEAD}<p><strong>Required Qualifications</strong></p><ul><li>Proficiency in SQL.</li></ul>${body}<p>Equal opportunity employer.</p>`;
+const BR_OR = "Must be pursuing a bachelor's degree<br>or a master's degree in Statistics.";
+
+// [id, snapshot text, criterion, facts, expected decision, expected validation reason (undefined = not checked)]
+const CASES = [
+  // Codex round 1
+  ['r1-soft-plus-midclause', preferred('Currently pursuing a PhD in Statistics is a plus for this role.'), conflict('Currently pursuing a PhD in Statistics is a plus for this role.'), FACTS, 'eligible', 'non_mandatory'],
+  ['r1-minimum-weeks', preferred('Availability for a minimum of 12 weeks.'), conflict('Availability for a minimum of 12 weeks.', ['availability'], 'availability'), TEN_WEEKS, 'eligible', 'non_mandatory'],
+  ['r1-br-partial', html(`<ul><li>${BR_OR}</li></ul>`), conflict("Must be pursuing a bachelor's degree"), FACTS, 'unclear', 'partial_clause'],
+  ['r1-br-whole', html(`<ul><li>${BR_OR}</li></ul>`), conflict(BR_OR), FACTS, 'not_eligible', null],
+  // Codex round 2
+  ['r2-must-with-preferred-date', preferred('Must be currently enrolled in an undergraduate program with a preferred graduation date of May 2028.'), conflict('Must be currently enrolled in an undergraduate program with a preferred graduation date of May 2028.'), FACTS, 'not_eligible', null],
+  ['r2-education-br-heading', html("<p><strong>Preferred Qualifications</strong></p><ul><li>Experience with cloud platforms.</li></ul><p>Education<br>Currently enrolled as an undergraduate junior or senior pursuing a bachelor's degree.</p>"), conflict("Currently enrolled as an undergraduate junior or senior pursuing a bachelor's degree."), FACTS, 'not_eligible', null],
+  // Live cases
+  ['live-cvs-education-colon', EDUCATION_AFTER_PREFERRED, conflict(CURRENTLY_PURSUING), FACTS, 'not_eligible', null],
+  ['live-molina-required-education', REQUIRED_EDUCATION_AFTER_PREFERRED, conflict(MUST_BE_ENROLLED), FACTS, 'not_eligible', null],
+  ['live-disney-one-line-html', ONE_LINE_HTML, conflict(ENROLLED_JUNIOR), FACTS, 'not_eligible', null],
+  // Soft clauses
+  ['soft-mba-a-plus', preferred('MBA a plus.'), conflict('MBA a plus.'), FACTS, 'eligible', 'non_mandatory'],
+  ['soft-preferred-colon-line', `${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred: MBA a plus\n`, conflict('Preferred: MBA a plus'), FACTS, 'eligible', 'non_mandatory'],
+  ['soft-pursuing-mba', preferred('Pursuing an MBA.'), conflict('Pursuing an MBA.'), FACTS, 'eligible', 'non_mandatory'],
+  ['soft-tableau', preferred('Experience with Tableau, ideally in a consulting setting.'), conflict('Experience with Tableau, ideally in a consulting setting.', ['scala'], 'requirement'), FACTS, 'eligible', 'non_mandatory'],
+  // [L2] a preferred-section degree quote the model labelled required
+  ['l2-preferred-mislabel', SNAPSHOTS.preferredMislabel, JUDGMENTS.preferredMislabel.criteria[0], FACTS, 'eligible', 'non_mandatory'],
+  // Adversarial
+  ['adv-required-then-plus-in-required', required("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'not_eligible', null],
+  ['adv-required-then-plus-in-preferred', preferred("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'unclear', undefined],
+  ['adv-education-br-or-partial', html("<p><strong>Preferred Qualifications</strong></p><ul><li>Experience with cloud platforms.</li></ul><p>Education<br>Bachelor's degree<br>or Master's degree in Statistics.</p>"), conflict("Bachelor's degree"), FACTS, 'unclear', 'partial_clause'],
+  ['adv-strong-education-same-p', html('<p><strong>Preferred Qualifications</strong> Experience with cloud platforms. <strong>Education</strong> Currently enrolled as an undergraduate junior or senior.</p>'), conflict('Currently enrolled as an undergraduate junior or senior.'), FACTS, 'not_eligible', null],
+  ['adv-soft-then-must-degree', preferred("Bachelor's degree preferred; must be enrolled in an accredited university."), conflict("Bachelor's degree preferred; must be enrolled in an accredited university."), FACTS, 'unclear', undefined],
+  ['adv-enrolled-is-a-plus-degree', preferred('Enrolled in a PhD program is a plus.'), conflict('Enrolled in a PhD program is a plus.'), FACTS, 'unclear', undefined],
+];
+
+for (const [id, text, criterion, facts, decision, reason] of CASES) {
+  test(`[matrix] ${id}`, async () => {
+    const { validateCriterion } = await clausesModule();
+    const { decide } = await decideModule();
+    const validation = validateCriterion(text, criterion, facts);
+    if (reason !== undefined) assert.equal(validation.reason, reason, `${id}: ${JSON.stringify({ ...validation, clause: validation.clause?.text })}`);
+    const verdict = decide({ snapshotText: text, judgment: criterion === JUDGMENTS.preferredMislabel.criteria[0] ? JUDGMENTS.preferredMislabel : decided([criterion]),
+      facts, policy: REVIEW_POLICY, tier: 'escalation' });
+    assert.equal(verdict.decision, decision, `${id}: ${verdict.decision} ${verdict.code ?? ''} (validation ${validation.reason}/${validation.section})`);
+  });
+}
