@@ -2,14 +2,22 @@ const BULLET = /^\s*(?:[•*+-]|\d+[.)])\s+/;
 const clauseBody = (text) => text.replace(BULLET, '').replace(/^(?:TITLE|Eligibility):\s*/i, '');
 const indentation = (line) => line.match(/^[ \t]*/)[0].length;
 
+// A heading is a short line; a long prose or HTML line that merely mentions "preferred" is not one.
+const MAX_HEADING_LENGTH = 80;
+const stripTags = (line) => line.replace(/<[^>]*>/g, ' ');
+
 function headingKind(line) {
-  const heading = line.trim().replace(/^#{1,6}\s+/, '').replace(/^\*\*(.*?)\*\*$/, '$1')
+  const raw = stripTags(line).trim();
+  if (raw.length > MAX_HEADING_LENGTH) return null;
+  const heading = raw.replace(/^#{1,6}\s+/, '').replace(/^\*\*(.*?)\*\*$/, '$1')
     .replace(/^[^\p{L}\p{N}]+/u, '').replace(/:\s*$/, '').trim();
   const conversational = /^(?:what (?:you (?:will bring|bring|need to succeed)|we(?: require|(?: are|['’]re)? looking for))|student qualities we['’]re seeking)\b/i.test(heading);
-  if ((conversational || /qualifications|requirements|skills|experience/i.test(heading)) && /\b(?:preferred|desired|nice.to.have|bonus)\b/i.test(heading)
+  if ((conversational || /qualifications|requirements|skills|experience|education/i.test(heading)) && /\b(?:preferred|desired|nice.to.have|bonus)\b/i.test(heading)
     || /^(?:preferred|desired|nice.to.have|bonus)$/i.test(heading)) return 'preferred';
   if (conversational) return 'required';
   if (/^(?:(?:required|minimum|basic|essential|mandatory)\s+(?:qualifications|requirements|skills|experience|knowledge,\s*skills and experience)|requirements|required qualifications|qualifications)$/i.test(heading)) return 'required';
+  // Education blocks state degree eligibility ("Education:", "REQUIRED EDUCATION:", "Minimum Education").
+  if (/^(?:(?:required|minimum|basic)\s+)?education(?:\s+(?:requirements?|qualifications))?$/i.test(heading)) return 'required';
   if (/^(?:eligibility|eligibility requirements|who (?:can|may) apply)$/i.test(heading)) return 'eligibility';
   if (/^(?:responsibilities|(?:your|key) responsibilities|what you(?:'|’)ll do|duties)$/i.test(heading)) return 'responsibilities';
   if (/^(?:about (?:the role|us|the team)|benefits|compensation|equal opportunity|how to apply)$/i.test(heading)) return 'other';
@@ -17,8 +25,17 @@ function headingKind(line) {
   return null;
 }
 
+// An HTML snapshot (often one long line) is read with each block tag turned into a line break and every
+// other tag blanked, padded to the same length so offsets still index the original text.
+const BLOCK_TAG = /<\/?(?:p|div|li|ul|ol|br|h[1-6]|tr|table|section)\b[^>]*>/gi;
+function lineView(text) {
+  if (!/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/i.test(text)) return text;
+  return text.replace(BLOCK_TAG, (tag) => `${' '.repeat(tag.length - 1)}\n`)
+    .replace(/<\/?[a-z][^>]*>/gi, (tag) => ' '.repeat(tag.length));
+}
+
 export function segmentSections(text) {
-  text = String(text);
+  text = lineView(String(text));
   const sections = [];
   let offset = 0;
   for (const line of text.split('\n')) {
@@ -34,7 +51,7 @@ export function segmentSections(text) {
 }
 
 export function clauseAt(text, offset) {
-  text = String(text);
+  text = lineView(String(text));
   if (!Number.isInteger(offset) || offset < 0 || offset > text.length) throw new RangeError('Clause offset must be inside the snapshot');
   const section = segmentSections(text).find((item) => item.start <= offset && offset < item.end) ?? { start: 0, end: text.length };
   const lines = [];
@@ -119,6 +136,7 @@ export function validateCriterion(text, criterion, facts) {
   const found = findQuote(text, criterion?.quote);
   const base = { valid: false, reason: 'quote_not_found', section: null, clause: null, confirmedConflict: false };
   if (!found) return base;
+  text = lineView(String(text));
   const section = segmentSections(text).find((item) => item.start <= found.start && found.start < item.end)?.kind ?? 'unknown';
   let clause = clauseAt(text, found.start);
   // A whole prose line may contain several sentences. Keep fragments and
@@ -135,11 +153,15 @@ export function validateCriterion(text, criterion, facts) {
   // do not make the main requirement optional. Check its own predicate instead.
   let main = clauseBody(clause.text);
   while (/\([^()]*\)/.test(main)) main = main.replace(/\([^()]*\)/g, '');
-  if (section === 'preferred' || /\b(?:preferred|optional|nice.to.have|bonus(?: points)?|not required|a plus)\b\s*[.!?]?\s*$/i.test(main)
-    || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main)) return { ...result, reason: 'non_mandatory' };
+  const softWording = /\b(?:preferred|optional|nice.to.have|bonus(?: points)?|not required|a plus)\b\s*[.!?]?\s*$/i.test(main)
+    || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main);
+  // A section label alone never drops a clause with mandatory wording: heading detection can mislabel a
+  // section, so such a clause goes through the clause and fact checks below and holds if they cannot confirm.
+  const mandatoryWording = /\b(?:must|required|currently (?:pursuing|enrolled)|minimum)\b/i.test(main);
+  if (softWording || (section === 'preferred' && !mandatoryWording)) return { ...result, reason: 'non_mandatory' };
   if (criterion.status !== 'conflicts') return result;
   const body = normalizeQuote(clauseBody(clause.text)).trim();
-  const quote = normalizeQuote(clauseBody(criterion.quote)).trim();
+  const quote = normalizeQuote(clauseBody(lineView(criterion.quote))).trim();
   if (found.end > clause.end || quote !== body) return { ...result, valid: false, reason: 'partial_clause' };
   const cited = (criterion.fact_ids ?? []).map((id) => facts.find((fact) => fact.id === id));
   const conflicting = cited.filter((fact) => ['lacks', 'constraint'].includes(fact?.polarity));
