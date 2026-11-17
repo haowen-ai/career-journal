@@ -178,6 +178,32 @@ function clauseWording(main) {
   return { mandatory };
 }
 
+// Parts of a clause split on ";" and sentence ends outside parentheses, with offsets into the snapshot.
+function clauseParts(clause) {
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  const text = clause.text;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '(') depth += 1;
+    else if (char === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (char === ';' || (/[.!?]/.test(char) && /\s/.test(text[index + 1] ?? '')))) {
+      parts.push({ start: clause.start + from, end: clause.start + index + 1, text: text.slice(from, index + 1) });
+      from = index + 1;
+    }
+  }
+  if (from < text.length) parts.push({ start: clause.start + from, end: clause.start + text.length, text: text.slice(from) });
+  return parts.filter((part) => part.text.trim());
+}
+
+// A soft marker counts only in the part(s) the quote covers; every covered part needs one. A quote that
+// covers no part cannot be placed, so it is not soft.
+function quotedPartsAreSoft(clause, found) {
+  const covered = clauseParts(clause).filter((part) => part.start < found.end && found.start < part.end);
+  return covered.length > 0 && covered.every((part) => SOFT.test(part.text.replace(ATTRIBUTIVE, ' ')));
+}
+
 export function validateCriterion(text, criterion, facts) {
   const found = findQuote(text, criterion?.quote);
   const base = { valid: false, reason: 'quote_not_found', section: null, clause: null, confirmedConflict: false };
@@ -204,11 +230,11 @@ export function validateCriterion(text, criterion, facts) {
     || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main);
   if (criterion.key === 'degree') {
     // Degree only: heading detection can mislabel a section, so a degree conflict under a preferred heading
-    // passes as non_mandatory only when the clause itself carries an explicit soft marker (parentheticals
-    // included). Otherwise it is held for a person (unclear), whatever the wording; it is never confirmed on
+    // passes as non_mandatory only when every part of the clause that the quote covers carries an explicit
+    // soft marker (parentheticals included). Otherwise it is held for a person (unclear), whatever the wording; it is never confirmed on
     // the label. Degree conflicts are confirmed only outside preferred sections, e.g. under Education headings.
     if (section === 'preferred') {
-      const soft = criterion.status === 'conflicts' ? SOFT.test(clauseBody(clause.text).replace(ATTRIBUTIVE, ' ')) : true;
+      const soft = criterion.status !== 'conflicts' || quotedPartsAreSoft(clause, found);
       return { ...result, reason: soft ? 'non_mandatory' : 'soft_and_mandatory' };
     }
     if (softWording && !clauseWording(main).mandatory) return { ...result, reason: 'non_mandatory' };

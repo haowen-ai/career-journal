@@ -38,11 +38,13 @@ const CASES = [
   ['l2-preferred-mislabel', SNAPSHOTS.preferredMislabel, JUDGMENTS.preferredMislabel.criteria[0], FACTS, 'unclear', 'soft_and_mandatory'],
   // Adversarial (degree). Rule since round 5: a degree conflict under a preferred heading is non_mandatory
   // only with an explicit soft marker; otherwise it is held (soft_and_mandatory -> unclear), whatever the wording.
+  // Since round 6 the marker must sit in every ';'/sentence part the quote covers, so a whole-clause quote
+  // mixing a soft part and a plain part is held.
   ['adv-required-then-plus-in-required', required("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'not_eligible', null],
-  ['adv-required-then-plus-in-preferred', preferred("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'eligible', 'non_mandatory'],
+  ['adv-required-then-plus-in-preferred', preferred("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'unclear', 'soft_and_mandatory'],
   ['adv-education-br-or-partial', html("<p><strong>Preferred Qualifications</strong></p><ul><li>Experience with cloud platforms.</li></ul><p>Education<br>Bachelor's degree<br>or Master's degree in Statistics.</p>"), conflict("Bachelor's degree"), FACTS, 'unclear', 'partial_clause'],
   ['adv-strong-education-same-p', html('<p><strong>Preferred Qualifications</strong> Experience with cloud platforms. <strong>Education</strong> Currently enrolled as an undergraduate junior or senior.</p>'), conflict('Currently enrolled as an undergraduate junior or senior.'), FACTS, 'not_eligible', null],
-  ['adv-soft-then-must-degree', preferred("Bachelor's degree preferred; must be enrolled in an accredited university."), conflict("Bachelor's degree preferred; must be enrolled in an accredited university."), FACTS, 'eligible', 'non_mandatory'],
+  ['adv-soft-then-must-degree', preferred("Bachelor's degree preferred; must be enrolled in an accredited university."), conflict("Bachelor's degree preferred; must be enrolled in an accredited university."), FACTS, 'unclear', 'soft_and_mandatory'],
   ['adv-enrolled-is-a-plus-degree', preferred('Enrolled in a PhD program is a plus.'), conflict('Enrolled in a PhD program is a plus.'), FACTS, 'eligible', 'non_mandatory'],
   // Codex round 3: non-degree criteria under a preferred heading behave exactly as on baseline.
   ['r3-scala-negated-required', preferred('No prior Scala experience is required; Scala experience is preferred.'), conflict('No prior Scala experience is required; Scala experience is preferred.', ['scala'], 'requirement'), FACTS, 'eligible', 'non_mandatory'],
@@ -58,6 +60,10 @@ const CASES = [
   ['r5-degree-undergrads-only-paren', preferred("Currently pursuing a bachelor's degree (undergraduates only)."), conflict("Currently pursuing a bachelor's degree (undergraduates only)."), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r5-degree-undergraduate-students', preferred('Undergraduate students.'), conflict('Undergraduate students.'), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r5-degree-bachelors-2028', preferred("Bachelor's candidates graduating 2028."), conflict("Bachelor's candidates graduating 2028."), FACTS, 'unclear', 'soft_and_mandatory'],
+  // Codex round 6: only a soft marker in the part(s) the degree quote covers counts.
+  ['r6-degree-must-then-sql-plus', preferred('Must be currently enrolled in an undergraduate program (undergraduates only); SQL experience is a plus.'), conflict('Must be currently enrolled in an undergraduate program (undergraduates only); SQL experience is a plus.'), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r6-degree-sql-plus-then-bachelor', preferred("SQL a plus; Bachelor's degree only."), conflict("SQL a plus; Bachelor's degree only."), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r6-degree-plus-first-part-quoted', preferred("Bachelor's degree is a plus; must know SQL."), conflict("Bachelor's degree is a plus"), FACTS, 'eligible', 'non_mandatory'],
 ];
 
 for (const [id, text, criterion, facts, decision, reason] of CASES) {
