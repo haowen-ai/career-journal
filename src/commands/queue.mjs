@@ -284,7 +284,9 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
       recordedAt: now,
       title: skip ? 'Skipped after posting check' : 'Posting checked',
       note: reason,
-      source: { kind: 'queue-verify', actor, result, reason, ...(code ? { code } : {}), ...(deadline ? { deadline } : {}) },
+      // explicitActor: the caller named the actor (from 2026-11-17). A queue-verify skip with actor user and no such mark was
+      // written by the old default actor, which `queue reopen` may treat as a rule skip; an explicit user skip never.
+      source: { kind: 'queue-verify', actor, ...(input.actor == null || input.actor === true ? {} : { explicitActor: true }), result, reason, ...(code ? { code } : {}), ...(deadline ? { deadline } : {}) },
       statusAfter: skip ? 'withdrawn' : null,
     }, { withinTransaction: true });
     db.exec('COMMIT');

@@ -193,7 +193,14 @@ function userRuleSkip(db, id, reason, { role = `Analyst Intern ${id}`, company =
   const app = seedApplication(db, { company, role, jobUrl: null, now: at(-5) });
   insertPosting(db, { id, url: urlOf(id), company, title: role, applicationId: app.id, firstSeen: at(-5) });
   if (review) insertReview(db, { postingId: id, stage: 'deliver', state: 'done', decision: 'eligible', firstSeen: at(-5), nextDue: null });
-  verifyQueuedRole(db, { id: app.id, result: 'skip', reason, actor: 'user' }, at(-4));
+  verifyQueuedRole(db, { id: app.id, result: 'skip', reason }, at(-4));
+  // The shape the old default actor wrote: actor user, no explicit mark, skip owned by the user.
+  db.prepare("UPDATE application_events SET source_json=json_set(source_json,'$.actor','user') WHERE application_id=? AND event_type='queue_skipped'").run(app.id);
+  db.prepare("UPDATE applications SET skip_owner='user' WHERE id=?").run(app.id);
+  for (const posting of db.prepare('SELECT id FROM postings WHERE application_id=?').all(app.id)) {
+    db.prepare("UPDATE reviews SET code='user_declined' WHERE posting_id=?").run(posting.id);
+    db.prepare("INSERT INTO review_log(posting_id,at,stage,kind,payload_json) VALUES (?,?,'deliver','user','{}')").run(posting.id, at(-4));
+  }
   return app;
 }
 const VOIDED = ['company_cap', 'Company cap', 'Role direction not AI/ML/DS/DA'];
@@ -258,10 +265,13 @@ test('[2i/2j] queue reopen leaves personal user decisions, later user actions an
   recordEvent(db, { id: 'manual-withdraw', applicationId: manual.id, type: 'manual_update', observedAt: at(-4), recordedAt: at(-4), title: 'withdrawn', note: 'Company cap: my own call',
     source: { kind: 'manual' }, statusAfter: 'withdrawn' });
   db.prepare("UPDATE applications SET skip_reason='Company cap: my own call', skip_owner='user' WHERE id=?").run(manual.id);
+  const explicit = seedApplication(db, { company: 'Example Cards', role: 'Explicit User Intern', jobUrl: null, now: at(-5) });
+  insertPosting(db, { id: 'p-explicit', url: urlOf('p-explicit'), company: 'Example Cards', title: 'Explicit User Intern', applicationId: explicit.id, firstSeen: at(-5) });
+  verifyQueuedRole(db, { id: explicit.id, result: 'skip', reason: 'Company cap: I personally want no more here', actor: 'user' }, at(-4));
   const report = reopenVoidedWithdrawals(db, { reasons: ['Company cap', 'Role direction not AI/ML/DS/DA'], provenance: { ...PROVENANCE, userDeclineMarkers: ['USER declined', 'Company cap USER'] }, now: at(0), apply: true });
   assert.equal(report.reopened, 0, JSON.stringify(report));
-  assert.equal(report.skipped.user_withdrawal, 2, JSON.stringify(report));
-  for (const app of [amex, marked, later, applied, viaApply, manual]) assert.equal(appRow(db, app.id).skip_owner, 'user', app.role);
+  assert.equal(report.skipped.user_withdrawal, 3, JSON.stringify(report));
+  for (const app of [amex, marked, later, applied, viaApply, manual, explicit]) assert.equal(appRow(db, app.id).skip_owner, 'user', app.role);
   assert.equal(reviewOf(db, 'p-amex').state, 'done');
 });
 
