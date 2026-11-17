@@ -250,9 +250,18 @@ test('[2i/2j] queue reopen leaves personal user decisions, later user actions an
   recordEvent(db, { id: 'later-note', applicationId: later.id, type: 'user_note', observedAt: at(-1), recordedAt: at(-1), title: 'note', note: 'keep it closed', source: { actor: 'user', kind: 'manual' } });
   const applied = userRuleSkip(db, 'p-applied', 'Company cap: Example Cards already has 5', { role: 'Applied Intern' });
   db.prepare('UPDATE applications SET applied_at=? WHERE id=?').run(at(-2), applied.id);
+  const viaApply = seedApplication(db, { company: 'Example Cards', role: 'Apply Session Intern', jobUrl: null, now: at(-5) });
+  insertPosting(db, { id: 'p-apply', url: urlOf('p-apply'), company: 'Example Cards', title: 'Apply Session Intern', applicationId: viaApply.id, firstSeen: at(-5) });
+  verifyQueuedRole(db, { id: viaApply.id, result: 'skip', reason: 'Company cap: enough applications for this company', actor: 'apply' }, at(-4));
+  const manual = seedApplication(db, { company: 'Example Cards', role: 'Manual Intern', jobUrl: null, now: at(-5) });
+  insertPosting(db, { id: 'p-manual', url: urlOf('p-manual'), company: 'Example Cards', title: 'Manual Intern', applicationId: manual.id, firstSeen: at(-5) });
+  recordEvent(db, { id: 'manual-withdraw', applicationId: manual.id, type: 'manual_update', observedAt: at(-4), recordedAt: at(-4), title: 'withdrawn', note: 'Company cap: my own call',
+    source: { kind: 'manual' }, statusAfter: 'withdrawn' });
+  db.prepare("UPDATE applications SET skip_reason='Company cap: my own call', skip_owner='user' WHERE id=?").run(manual.id);
   const report = reopenVoidedWithdrawals(db, { reasons: ['Company cap', 'Role direction not AI/ML/DS/DA'], provenance: { ...PROVENANCE, userDeclineMarkers: ['USER declined', 'Company cap USER'] }, now: at(0), apply: true });
   assert.equal(report.reopened, 0, JSON.stringify(report));
-  for (const app of [amex, marked, later, applied]) assert.equal(appRow(db, app.id).skip_owner, 'user', app.role);
+  assert.equal(report.skipped.user_withdrawal, 2, JSON.stringify(report));
+  for (const app of [amex, marked, later, applied, viaApply, manual]) assert.equal(appRow(db, app.id).skip_owner, 'user', app.role);
   assert.equal(reviewOf(db, 'p-amex').state, 'done');
 });
 

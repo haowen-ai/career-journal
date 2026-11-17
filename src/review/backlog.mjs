@@ -142,6 +142,12 @@ export function reopenVoidedWithdrawals(db, { reasons, provenance = {}, now, app
     const events = db.prepare('SELECT * FROM application_events WHERE application_id=? ORDER BY recorded_at,rowid').all(app.id);
     const withdrawal = events.filter((event) => event.status_after).at(-1);
     if (!withdrawal || withdrawal.status_after !== 'withdrawn' || withdrawal.note !== reason) { skip('reason_mismatch'); continue; }
+    // The withdrawal itself: an automated one, or a `queue verify` skip under the old default actor (user or none).
+    // An apply session's skip, or any other user/manual source, is the user's own decision.
+    const source = parseJson(withdrawal.source_json);
+    const ruleSkip = ['review-worker', 'audit', 'coordinator'].includes(source.actor)
+      || source.kind === 'queue-verify' && (source.actor === undefined || source.actor === null || source.actor === 'user');
+    if (!ruleSkip) { skip('user_withdrawal'); continue; }
     const later = events.slice(events.indexOf(withdrawal) + 1);
     const postings = db.prepare('SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL ORDER BY id').all(app.id).map((row) => row.id);
     const laterLog = postings.some((id) => db.prepare("SELECT 1 FROM review_log WHERE posting_id=? AND kind='user' AND at>? LIMIT 1").get(id, withdrawal.recorded_at));
