@@ -178,7 +178,8 @@ function clauseWording(main) {
   return { mandatory };
 }
 
-// Parts of a clause split on ";" and sentence ends outside parentheses, with offsets into the snapshot.
+// Parts of a clause split on line breaks, and on ";" and sentence ends outside parentheses, with offsets
+// into the snapshot.
 function clauseParts(clause) {
   const parts = [];
   let depth = 0;
@@ -188,7 +189,7 @@ function clauseParts(clause) {
     const char = text[index];
     if (char === '(') depth += 1;
     else if (char === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (char === ';' || (/[.!?]/.test(char) && /\s/.test(text[index + 1] ?? '')))) {
+    else if (char === '\n' || (depth === 0 && (char === ';' || (/[.!?]/.test(char) && /\s/.test(text[index + 1] ?? ''))))) {
       parts.push({ start: clause.start + from, end: clause.start + index + 1, text: text.slice(from, index + 1) });
       from = index + 1;
     }
@@ -197,10 +198,14 @@ function clauseParts(clause) {
   return parts.filter((part) => part.text.trim());
 }
 
-// A soft marker counts only in the part(s) the quote covers; every covered part needs one. A quote that
-// covers no part cannot be placed, so it is not soft.
-function quotedPartsAreSoft(clause, found) {
-  const covered = clauseParts(clause).filter((part) => part.start < found.end && found.start < part.end);
+// A soft marker counts only in the part(s) the quote covers; every covered part needs one. The range checked
+// is the clause widened to the whole quote, so a quote running past the clause is checked over its full span.
+// A quote that covers no part cannot be placed, so it is not soft.
+function quotedPartsAreSoft(text, clause, found) {
+  const start = Math.min(clause.start, found.start);
+  const end = Math.max(clause.end, found.end);
+  const covered = clauseParts({ start, end, text: text.slice(start, end) })
+    .filter((part) => part.start < found.end && found.start < part.end);
   return covered.length > 0 && covered.every((part) => SOFT.test(part.text.replace(ATTRIBUTIVE, ' ')));
 }
 
@@ -234,7 +239,7 @@ export function validateCriterion(text, criterion, facts) {
     // soft marker (parentheticals included). Otherwise it is held for a person (unclear), whatever the wording; it is never confirmed on
     // the label. Degree conflicts are confirmed only outside preferred sections, e.g. under Education headings.
     if (section === 'preferred') {
-      const soft = criterion.status !== 'conflicts' || quotedPartsAreSoft(clause, found);
+      const soft = criterion.status !== 'conflicts' || quotedPartsAreSoft(text, clause, found);
       return { ...result, reason: soft ? 'non_mandatory' : 'soft_and_mandatory' };
     }
     if (softWording && !clauseWording(main).mandatory) return { ...result, reason: 'non_mandatory' };

@@ -12,6 +12,7 @@ const clausesModule = () => load('B2', './src/review/clauses.mjs', ['validateCri
 
 const preferred = (bullet) => `${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• ${bullet}\n• Experience with Tableau.\n`;
 const required = (bullet) => `${HEAD}Required Qualifications\n• ${bullet}\n• Proficiency in SQL.\n`;
+const preferredProse = (line) => `${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n${line}\nExperience with Tableau.\n`;
 const html = (body) => `${HEAD}<p><strong>Required Qualifications</strong></p><ul><li>Proficiency in SQL.</li></ul>${body}<p>Equal opportunity employer.</p>`;
 const BR_OR = "Must be pursuing a bachelor's degree<br>or a master's degree in Statistics.";
 
@@ -64,6 +65,11 @@ const CASES = [
   ['r6-degree-must-then-sql-plus', preferred('Must be currently enrolled in an undergraduate program (undergraduates only); SQL experience is a plus.'), conflict('Must be currently enrolled in an undergraduate program (undergraduates only); SQL experience is a plus.'), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r6-degree-sql-plus-then-bachelor', preferred("SQL a plus; Bachelor's degree only."), conflict("SQL a plus; Bachelor's degree only."), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r6-degree-plus-first-part-quoted', preferred("Bachelor's degree is a plus; must know SQL."), conflict("Bachelor's degree is a plus"), FACTS, 'eligible', 'non_mandatory'],
+  // Codex round 7: a quote that runs past the clause is checked over its whole span.
+  ['r7-degree-quote-crosses-sentence-bullet', preferred('Prior SQL experience is a plus. Undergraduates only.'), conflict('SQL experience is a plus. Undergraduates only.'), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r7-degree-quote-crosses-sentence', preferredProse('Prior SQL experience is a plus. Undergraduates only.'), conflict('SQL experience is a plus. Undergraduates only.'), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r7-degree-quote-three-sentences', preferredProse('Prior SQL experience is a plus. Python is a plus. Undergraduates only.'), conflict('SQL experience is a plus. Python is a plus. Undergraduates only.'), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r7-degree-quote-crosses-line-unpunctuated', preferredProse('Prior SQL experience is a plus\nUndergraduates only'), conflict('SQL experience is a plus\nUndergraduates only'), FACTS, 'unclear', 'soft_and_mandatory'],
 ];
 
 for (const [id, text, criterion, facts, decision, reason] of CASES) {
