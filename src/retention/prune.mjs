@@ -174,7 +174,16 @@ export async function prune(db, home, { now, policy, dryRun = true, protectRunId
       freed += bytes;
       tally(category, { rows, bytes });
     };
-    erase('observation_sightings', 'observation_sightings', 'seen_at < ?', cutoff(policy.sightingsDays));
+    // Plan 2026-11-17: an incremental scan skips a known listing without a new sighting. The latest sighting of a
+    // posting whose listing was present in the latest read of its list (seen_ids.last_seen_at at or after the start of
+    // the list's baseline run) is its current record and is kept, with the observation it points to.
+    db.exec('CREATE TEMP TABLE IF NOT EXISTS retention_current_sightings (id INTEGER PRIMARY KEY); DELETE FROM retention_current_sightings');
+    db.prepare(`INSERT OR IGNORE INTO retention_current_sightings (id)
+      SELECT current FROM (SELECT (SELECT s.rowid FROM observation_sightings s WHERE s.posting_id=i.posting_id AND s.source=i.source AND s.partition=i.partition
+        ORDER BY s.seen_at DESC, s.rowid DESC LIMIT 1) current
+        FROM seen_ids i JOIN seen_baselines b ON b.source=i.source AND b.partition=i.partition JOIN runs r ON r.run_id=b.run_id
+        WHERE i.posting_id IS NOT NULL AND i.last_seen_at >= r.started_at) WHERE current IS NOT NULL`).run();
+    erase('observation_sightings', 'observation_sightings', 'seen_at < ? AND rowid NOT IN (SELECT id FROM retention_current_sightings)', cutoff(policy.sightingsDays));
     erase('observations', 'observations', `id IN (
       SELECT id FROM (SELECT id, observed_at,
         row_number() OVER (PARTITION BY posting_id, source, partition ORDER BY observed_at, id) first_row,

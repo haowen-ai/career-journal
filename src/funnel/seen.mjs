@@ -8,7 +8,63 @@
 const keyOf = (source, partition) => `${source}\0${partition}`;
 const BASELINE_STATUSES = new Set(['ok', 'empty', 'partial']);
 
+import { createHash } from 'node:crypto';
 import { DEFAULT_INCREMENTAL } from '../config/defaults.mjs';
+
+// ---- Rule refresh and listing signatures (plan 2026-11-17, docs/dev/incremental-rule-refresh.md) ----
+// Bump when classify/ingest code changes what a row becomes: every known listing is then classified once again.
+export const SCAN_RULES_REVISION = 1;
+const sha = (value) => createHash('sha256').update(value).digest('hex');
+// Canonical form of the scan policy: sorted keys, RegExps as /source/flags, functions dropped, the company-size view
+// by its signature() (src/review/company-size.mjs).
+function canonical(value) {
+  if (value instanceof RegExp) return `/${value.source}/${value.flags}`;
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    if (typeof value.signature === 'function') return canonical(value.signature());
+    return Object.fromEntries(Object.keys(value).sort().filter((key) => typeof value[key] !== 'function' && value[key] !== undefined)
+      .map((key) => [key, canonical(value[key])]));
+  }
+  return value;
+}
+// Every scan input that decides what a row becomes: the scan policy (scanPolicy in src/commands/scan.mjs), the search
+// profile and the code revision. A seen listing classified under another hash is classified again when next read.
+export function scanRulesHash({ policy = {}, profile } = {}) {
+  return sha(JSON.stringify(canonical({ revision: SCAN_RULES_REVISION, policy, search: profile?.search ?? null })));
+}
+
+// Sources whose providers may deliver a known listing without its detail fields (the CareerOps known-listings file).
+export const DETAIL_SKIPPING_SOURCES = new Set(['careerops']);
+// A Workday list shows a multi-location posting as "3 Locations" (optionally "· Remote") until its detail is read.
+const LOCATION_PLACEHOLDER = /^\s*\d+\s+locations?\s*(?:·\s*remote\s*)?$/i;
+const locationText = (location) => (typeof location === 'string' ? location.trim() : JSON.stringify(location));
+// The listing signature stored with each seen id. A source that always delivers the whole row: the content of the row
+// (every field but the partition and the listing id). A detail-skipping source: `core:locations`, core from the fields
+// every view delivers (title, company, url, listed), locations from an informative location list or empty.
+export function listingSignature(record = {}) {
+  const { partition, listingId, ...content } = record ?? {};
+  if (!DETAIL_SKIPPING_SOURCES.has(content.source)) return `full:${sha(JSON.stringify(canonical(content)))}`;
+  const core = sha(JSON.stringify([content.title ?? '', content.company ?? '', content.url ?? '', content.listed !== false]));
+  const locations = (Array.isArray(content.locations) ? content.locations : []).map(locationText).filter(Boolean);
+  const informative = locations.length && !locations.every((location) => LOCATION_PLACEHOLDER.test(location));
+  return `${core}:${informative ? sha(JSON.stringify([...new Set(locations)].sort())) : ''}`;
+}
+// Does an incoming signature show the listing unchanged? An empty incoming locations part (detail not read) matches
+// any stored one. No stored signature never matches.
+export function signatureMatches(stored, incoming) {
+  if (!stored || !incoming) return false;
+  if (stored.startsWith('full:') || incoming.startsWith('full:')) return stored === incoming;
+  const [storedCore, storedLocations = ''] = stored.split(':');
+  const [core, locations = ''] = incoming.split(':');
+  return storedCore === core && (!locations || locations === storedLocations);
+}
+// The signature to store after a row was read: an uninformative locations part keeps the stored one.
+export function mergedSignature(stored, incoming) {
+  if (!stored || incoming.startsWith('full:') || stored.startsWith('full:')) return incoming;
+  const [core, locations = ''] = incoming.split(':');
+  const [storedCore, storedLocations = ''] = stored.split(':');
+  return `${core}:${locations || (storedCore === core ? storedLocations : '')}`;
+}
 
 // config.json `scan.incremental` (defaults: DEFAULT_INCREMENTAL; enabled, so a fresh home starts baseline-pending).
 export function incrementalSettings(config = {}) {
@@ -28,33 +84,58 @@ export function baselinedLists(db) {
 
 export const listKey = keyOf;
 
-// { partition: Set(listing ids) } for the baselined lists of one source, or null when there are none.
-export function knownListingsOf(db, source, baselines) {
+// { partition: Set(listing ids) } for the baselined lists of one source, or null when there are none. With `rulesHash`,
+// only ids classified under those rules and with a signature: a stale or deferred id is not known, so the provider
+// fetches its details again (plan 2026-11-17).
+export function knownListingsOf(db, source, baselines, { rulesHash } = {}) {
   const partitions = [...baselines].filter((key) => key.startsWith(`${source}\0`)).map((key) => key.slice(source.length + 1));
   if (!partitions.length) return null;
-  const read = db.prepare('SELECT listing_id FROM seen_ids WHERE source=? AND partition=?');
-  return Object.fromEntries(partitions.map((partition) => [partition, new Set(read.all(source, partition).map((row) => row.listing_id))]));
+  if (rulesHash === undefined) {
+    const read = db.prepare('SELECT listing_id FROM seen_ids WHERE source=? AND partition=?');
+    return Object.fromEntries(partitions.map((partition) => [partition, new Set(read.all(source, partition).map((row) => row.listing_id))]));
+  }
+  const read = db.prepare('SELECT listing_id FROM seen_ids WHERE source=? AND partition=? AND rules_hash=? AND signature IS NOT NULL');
+  const known = partitions.map((partition) => [partition, new Set(read.all(source, partition, rulesHash).map((row) => row.listing_id))])
+    .filter(([, ids]) => ids.size);
+  return known.length ? Object.fromEntries(known) : null;
 }
 
+// A read that proves every row of the list was enumerated under this run's rules.
+const completeRead = (item) => ['ok', 'empty'].includes(item.status) && !item.truncated && !item.capDetected
+  && (item.collection == null || item.collection === 'complete');
+
 // Called inside the scan's final transaction. `sources` are the assessed source rows; `ingested` the keys of the
-// lists whose batches this run wrote. A list read with no rows needs no batch.
-export function recordBaselines(db, { runId, now, sources, ingested }) {
-  const write = db.prepare(`INSERT INTO seen_baselines (source,partition,run_id,completed_at) VALUES (?,?,?,?)
-    ON CONFLICT(source,partition) DO UPDATE SET run_id=excluded.run_id,completed_at=excluded.completed_at`);
+// lists whose batches this run wrote. A list read with no rows needs no batch. With `rulesHash`, a complete read stamps
+// the list's rules_hash (early stop may resume); a list with a deferred listing (`deferred`, list keys) is cleared, so
+// the next run reads it to its end; any other read keeps the stored value.
+export function recordBaselines(db, { runId, now, sources, ingested, rulesHash, deferred = new Set() }) {
+  const write = db.prepare(`INSERT INTO seen_baselines (source,partition,run_id,completed_at,rules_hash) VALUES (?,?,?,?,?)
+    ON CONFLICT(source,partition) DO UPDATE SET run_id=excluded.run_id,completed_at=excluded.completed_at,
+    rules_hash=CASE WHEN ? THEN excluded.rules_hash ELSE seen_baselines.rules_hash END`);
+  const clear = db.prepare('UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=?');
   let recorded = 0;
   for (const item of sources) {
     if (!item.partition || item.partition === 'all' || !BASELINE_STATUSES.has(item.status)) continue;
     if (!ingested.has(keyOf(item.source, item.partition)) && Number(item.rawCount ?? item.count ?? 0) > 0) continue;
-    write.run(item.source, item.partition, runId, now);
+    const isDeferred = deferred.has(keyOf(item.source, item.partition));
+    const stamp = rulesHash != null && !isDeferred && completeRead(item);
+    write.run(item.source, item.partition, runId, now, stamp ? rulesHash : null, stamp || isDeferred ? 1 : 0);
     recorded += 1;
+  }
+  for (const key of deferred) {
+    const split = key.indexOf('\0');
+    clear.run(key.slice(0, split), key.slice(split + 1));
   }
   return recorded;
 }
 
 // Watermarks (plan v3.1 step 8'): { partition: ISO } of one source's baselined lists, or null when there are none.
-export function watermarksOf(db, source, baselines) {
+// With `rulesHash`, only lists whose last complete read was under these rules (plan 2026-11-17).
+export function watermarksOf(db, source, baselines, { rulesHash } = {}) {
+  const current = rulesHash === undefined ? null
+    : new Set(db.prepare('SELECT partition FROM seen_baselines WHERE source=? AND rules_hash=?').all(source, rulesHash).map((row) => row.partition));
   const rows = db.prepare('SELECT partition,completed_at FROM list_watermarks WHERE source=?').all(source)
-    .filter((row) => baselines.has(keyOf(source, row.partition)));
+    .filter((row) => baselines.has(keyOf(source, row.partition)) && (!current || current.has(row.partition)));
   return rows.length ? Object.fromEntries(rows.map((row) => [row.partition, row.completed_at])) : null;
 }
 

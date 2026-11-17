@@ -187,7 +187,10 @@ export async function reviewCommand(parsed, io, runtime = {}) {
         }
         if (!result) throw new Error('Current receipt missing');
         // --summary [zh]: one plain line (status, fetched/stored, judged, eligible, due left, holds, stop reason), then errors.
-        emit(options.summary ? `${nightlySummary(result, { lang: options.summary === 'zh' ? 'zh' : 'en' })}${result.errors?.length ? `; ${JSON.stringify(result.errors)}` : ''}` : result); return reviewExitCode(result);
+        // Health flags lead the line; the two-run rule reads the daily receipt before this one (plan 2026-11-17).
+        const previous = options.summary && result.kind === 'daily' ? parseJson(context.db.prepare(`SELECT receipt_json FROM runs WHERE kind='daily' AND run_id<>?
+          AND started_at<=? ORDER BY started_at DESC LIMIT 1`).get(result.run_id ?? '', result.started ?? now)?.receipt_json, null) : null;
+        emit(options.summary ? `${nightlySummary(result, { lang: options.summary === 'zh' ? 'zh' : 'en', previous })}${result.errors?.length ? `; ${JSON.stringify(result.errors)}` : ''}` : result); return reviewExitCode(result);
       }
       case 'daily-finalize': {
         const raw = options.stage === undefined ? [] : [options.stage].flat();

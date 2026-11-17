@@ -11,7 +11,7 @@ import { fetchCareerOpsRoles } from './sources/careerops.mjs';
 import { DEFAULT_SIMPLIFY_TIMEOUT_MS, fetchSimplify, simplifyUrls } from './sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
 import { assertScanOwner } from '../funnel/scan-lease.mjs';
-import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, watermarksOf } from '../funnel/seen.mjs';
+import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
 import { previousLaneWeights } from './lane-weights.mjs';
 
 // All configured partitions are collected in order; each starts only before the deadline.
@@ -103,10 +103,14 @@ export async function runScan(options) {
   const timer = setInterval(heartbeat, 30_000);
   let collected;
   try {
-    const counts = { raw: 0, observed: 0, stored: 0, countedOnly: 0, countedOnlyBy: {}, newPostings: 0, reused: 0, dropped: {}, review: 0, quarantined: 0, skippedKnown: 0, new: 0 };
+    const counts = { raw: 0, observed: 0, stored: 0, countedOnly: 0, countedOnlyBy: {}, newPostings: 0, reused: 0, dropped: {}, review: 0, quarantined: 0, skippedKnown: 0, deferredChanged: 0, new: 0 };
     // Incremental scanning (plan 2026-11-14 v2): lists with a completed baseline skip the listings they already
     // recorded; every other list is processed in full and records its ids (the baseline run). Read once, at the start.
     const baselines = incremental?.enabled ? baselinedLists(db) : new Set();
+    // Plan 2026-11-17: the rules every row of this run is classified under; a seen id classified under other rules is
+    // classified again, and a list's early stop waits for a complete read under these rules.
+    const rulesHash = scanRulesHash({ policy, profile });
+    const deferredLists = new Set();
     const ingestedLists = new Set();
     const ingest = [];
     const warnings = [];
@@ -122,13 +126,14 @@ export async function runScan(options) {
       counts.raw += batch.rawCount;
       context ??= createIngestContext(db, { policy });
       const skip = baselines.has(listKey(batch.source, batch.partition));
-      const result = ingestBatch(db, { ...batch, records, runId, runOwner: owner, now: timestamp(), policy, profile, context, seen: { skip } });
+      const result = ingestBatch(db, { ...batch, records, runId, runOwner: owner, now: timestamp(), policy, profile, context, seen: { skip, rulesHash } });
       ingestedLists.add(listKey(batch.source, batch.partition));
       heartbeat();
       if (heartbeatError) throw heartbeatError;
       // Every fetched record is stored, counted only, quarantined, or skipped as already seen: exactly one of the four.
       if (result.stored + result.countedOnly + result.quarantined + result.skippedKnown !== batch.rawCount) throw new Error(`Ingest conservation violation: ${batch.partition}`);
-      for (const key of ['observed', 'stored', 'countedOnly', 'newPostings', 'reused', 'review', 'quarantined', 'skippedKnown', 'new']) counts[key] += result[key];
+      for (const key of ['observed', 'stored', 'countedOnly', 'newPostings', 'reused', 'review', 'quarantined', 'skippedKnown', 'deferredChanged', 'new']) counts[key] += result[key];
+      if (result.deferredChanged) deferredLists.add(listKey(batch.source, batch.partition));
       for (const warning of result.warnings ?? []) if (!warnings.includes(warning)) warnings.push(warning);
       for (const [code, count] of Object.entries(result.dropped)) counts.dropped[code] = (counts.dropped[code] ?? 0) + count;
       for (const [code, count] of Object.entries(result.countedOnlyBy)) counts.countedOnlyBy[code] = (counts.countedOnlyBy[code] ?? 0) + count;
@@ -155,8 +160,8 @@ export async function runScan(options) {
       assertScanOwner(db, runId, owner);
       ingestOne(batch);
     };
-    const knownListings = baselines.size ? knownListingsOf(db, 'careerops', baselines) : null;
-    const watermarks = baselines.size ? watermarksOf(db, 'careerops', baselines) : null;
+    const knownListings = baselines.size ? knownListingsOf(db, 'careerops', baselines, { rulesHash }) : null;
+    const watermarks = baselines.size ? watermarksOf(db, 'careerops', baselines, { rulesHash }) : null;
     // Read before this run's own receipt exists: the previous finished scan's fetch time per entry (plan v4).
     const laneWeights = previousLaneWeights(db);
     collected = await (collect ?? collectRoles)(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs: options.timeoutMs, deadlineAt, clock, onBatch,
@@ -209,7 +214,7 @@ export async function runScan(options) {
       const status = attempted.length && attempted.every((item) => item.status === 'error') ? 'failed'
         : sources.some((item) => item.alert && expectedKeys.has(`${item.source}\0${item.partition}`)) ? 'partial' : 'ok';
       // Lists read in full by this finished run are baselined; from the next run on they skip known listings.
-      recordBaselines(db, { runId, now: finishedAt, sources, ingested: ingestedLists });
+      recordBaselines(db, { runId, now: finishedAt, sources, ingested: ingestedLists, rulesHash, deferred: deferredLists });
       // Watermarks move to this run's start: rows posted while it ran are read again by the next one.
       advanceWatermarks(db, { runId, startedAt: now, sources, ingested: ingestedLists });
       const summary = { runId, status, dryRun: false, sources, alerts, counts, ingest, ...(warnings.length ? { warnings } : {}) };

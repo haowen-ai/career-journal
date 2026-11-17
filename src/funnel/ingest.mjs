@@ -8,6 +8,7 @@ import { currentRecordReader, latestSightings, postingEvidenceHash, settledEvide
 import { userDecided, userLoggedPostings } from '../review/ownership.mjs';
 import { autoReopenAllowed } from '../review/reopen-policy.mjs';
 import { listingKeyOf } from '../scan/listing-key.mjs';
+import { DETAIL_SKIPPING_SOURCES, listingSignature, mergedSignature, signatureMatches } from './seen.mjs';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const stable = (value) => Array.isArray(value) ? value.map(stable) : value && typeof value === 'object'
@@ -118,13 +119,13 @@ function countOnly(db, record, classification, context) {
   return { known: id };
 }
 
-// `seen` (plan 2026-11-14 v2, incremental nightly): { skip }. Every valid record's listing key (listing-key.mjs) is
+// `seen` (plan 2026-11-14 v2, incremental nightly; rule refresh plan 2026-11-17): { skip, rulesHash }. Every valid record's listing key (listing-key.mjs) is
 // recorded in seen_ids in this batch's transaction; with `skip`, a record whose key was already recorded for this
 // list is skipped before classification (no observation, sighting or last_seen) and counted as skippedKnown.
 // `new` counts the keys this batch recorded for the first time. Without `seen` nothing is recorded or skipped.
 export function ingestBatch(db, { runId, source, partition, records, now, policy = {}, profile, runOwner, context, seen }) {
   const startedAt = performance.now();
-  const counts = { observed: 0, stored: 0, countedOnly: 0, countedOnlyBy: {}, newPostings: 0, reused: 0, dropped: {}, review: 0, quarantined: 0, skippedKnown: 0, new: 0, elapsedMs: 0 };
+  const counts = { observed: 0, stored: 0, countedOnly: 0, countedOnlyBy: {}, newPostings: 0, reused: 0, dropped: {}, review: 0, quarantined: 0, skippedKnown: 0, deferredChanged: 0, new: 0, elapsedMs: 0 };
   db.exec('BEGIN IMMEDIATE');
   try {
     if (runOwner) assertScanOwner(db, runId, runOwner);
@@ -135,13 +136,20 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     const reader = currentRecordReader(db);
     const touchPartition = db.prepare(`INSERT INTO posting_partitions(posting_id,source,partition,last_seen) VALUES (?,?,?,?)
       ON CONFLICT(posting_id,source,partition) DO UPDATE SET last_seen=MAX(last_seen,excluded.last_seen)`);
-    // Keys known before this batch, per source of this list (read once).
+    // Keys known before this batch, per source of this list (read once): listing id → { signature, rulesHash }.
     const known = new Map();
     const knownOf = (recordSource) => {
-      if (!known.has(recordSource)) known.set(recordSource, new Set(db.prepare('SELECT listing_id FROM seen_ids WHERE source=? AND partition=?').all(recordSource, partition).map((row) => row.listing_id)));
+      if (!known.has(recordSource)) known.set(recordSource, new Map(db.prepare('SELECT listing_id,signature,rules_hash FROM seen_ids WHERE source=? AND partition=?')
+        .all(recordSource, partition).map((row) => [row.listing_id, { signature: row.signature, rulesHash: row.rules_hash }])));
       return known.get(recordSource);
     };
     const remember = seen ? db.prepare('INSERT OR IGNORE INTO seen_ids (source,partition,listing_id,url,first_seen_at,first_run_id) VALUES (?,?,?,?,?,?)') : null;
+    // Plan 2026-11-17: every enumerated row marks its id as present; a classified row stamps the rules it was classified
+    // under, its signature and its posting; a deferred row clears its rules hash so the next run reads it with details.
+    const touchSeen = seen ? db.prepare('UPDATE seen_ids SET last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
+    const deferSeen = seen ? db.prepare('UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
+    const stampSeen = seen ? db.prepare(`UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
+      WHERE source=? AND partition=? AND listing_id=?`) : null;
     for (const raw of records) {
       counts.observed += 1;
       // The listing id is the seen key only: it is not part of the stored record or its content hash, so adding it
@@ -150,16 +158,36 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
       const record = { ...fieldsOnly, source: raw?.source ?? source, partition };
       const invalid = record.invalid || (!record.title?.trim() ? 'missing title' : !canonicalUrl(record.url) ? 'missing http(s) URL' : null);
       if (invalid) { quarantine(db, record, invalid, now); counts.quarantined += 1; continue; }
+      // Plan 2026-11-17: a known id is skipped only when it was classified under the current rules and its listing
+      // signature is unchanged. A changed id of a detail-skipping source that was handed to the provider as known may
+      // have arrived without its details: it is deferred (skipped tonight, read with details next run).
+      let stamp = null;
       if (seen) {
         const key = listingKeyOf(raw ?? {});
         if (key) {
-          if (seen.skip && knownOf(record.source).has(key)) { counts.skippedKnown += 1; continue; }
+          const previous = knownOf(record.source).get(key);
+          const signature = listingSignature(record);
+          const current = Boolean(previous) && seen.rulesHash != null && previous.rulesHash === seen.rulesHash;
+          if (seen.skip && current && signatureMatches(previous.signature, signature)) {
+            touchSeen.run(now, runId ?? null, record.source, partition, key);
+            counts.skippedKnown += 1;
+            continue;
+          }
+          if (seen.skip && current && previous.signature && DETAIL_SKIPPING_SOURCES.has(record.source)) {
+            deferSeen.run(now, runId ?? null, record.source, partition, key);
+            counts.skippedKnown += 1;
+            counts.deferredChanged += 1;
+            continue;
+          }
           if (remember.run(record.source, partition, key, canonicalUrl(record.url), now, runId ?? null).changes) counts.new += 1;
+          const merged = mergedSignature(previous?.signature ?? null, signature);
+          stamp = (postingId) => stampSeen.run(merged, seen.rulesHash ?? null, postingId ?? null, now, runId ?? null, record.source, partition, key);
         }
       }
       const classification = classifyRole(record, { policy, profile });
       const counted = countOnly(db, record, classification, context);
       if (counted) {
+        stamp?.(counted.known);
         counts.countedOnly += 1;
         const key = classification.kind === 'drop' ? classification.code : 'unlisted';
         counts.countedOnlyBy[key] = (counts.countedOnlyBy[key] ?? 0) + 1;
@@ -174,6 +202,7 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
       counts.stored += 1;
       const resolved = resolvePosting(db, record, { now, ...identity, candidates, classification });
       const id = resolved.postingId;
+      stamp?.(id);
       if (resolved.created) counts.newPostings += 1;
       const posting = db.prepare('SELECT * FROM postings WHERE id=?').get(id);
       const application = posting.application_id ? db.prepare('SELECT * FROM applications WHERE id=?').get(posting.application_id) : null;
