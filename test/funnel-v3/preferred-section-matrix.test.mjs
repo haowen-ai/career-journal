@@ -50,6 +50,9 @@ const CASES = [
   // Degree under a preferred heading with any trigger: held for a person, never passed and never confirmed.
   ['r3-degree-negated', preferred("A bachelor's degree is not required; a master's is preferred."), conflict("A bachelor's degree is not required; a master's is preferred."), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r3-degree-attributive', preferred('A degree in one of the required fields, such as Statistics, is preferred.'), conflict('A degree in one of the required fields, such as Statistics, is preferred.'), FACTS, 'unclear', 'soft_and_mandatory'],
+  // Codex round 4: a trigger inside parentheses still holds a degree clause under a preferred heading.
+  ['r4-degree-paren-required', preferred("Currently pursuing a bachelor's degree (required; undergraduates only)."), conflict("Currently pursuing a bachelor's degree (required; undergraduates only)."), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r4-degree-paren-must', preferred("Currently pursuing a bachelor's degree (must be an undergraduate)."), conflict("Currently pursuing a bachelor's degree (must be an undergraduate)."), FACTS, 'unclear', 'soft_and_mandatory'],
 ];
 
 for (const [id, text, criterion, facts, decision, reason] of CASES) {

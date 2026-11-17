@@ -170,15 +170,12 @@ const ATTRIBUTIVE = /\b(?:a|an|the|with|our|your|their)\s+(?:preferred|desired)\
 const SOFT_PREDICATE = /\b(?:is|are|would be|will be|considered)\s+(?:also\s+)?(?:a plus|preferred|desired|desirable|nice.to.have|a bonus|an advantage|advantageous|optional|not required|helpful|beneficial)\b/i;
 function clauseWording(main) {
   const parts = main.replace(ATTRIBUTIVE, (match) => ' '.repeat(match.length)).split(/;|(?<=[.!?])\s+/);
-  let mandatory = false; let soft = false; let trigger = false;
-  for (const part of parts) {
+  const mandatory = parts.some((part) => {
     const t = part.search(TRIGGER);
     const m = part.search(SOFT);
-    if (t >= 0) trigger = true;
-    if (m >= 0) soft = true;
-    if (t >= 0 && (m < 0 || t < m) && !SOFT_PREDICATE.test(part)) mandatory = true;
-  }
-  return { mandatory, soft, trigger };
+    return t >= 0 && (m < 0 || t < m) && !SOFT_PREDICATE.test(part);
+  });
+  return { mandatory };
 }
 
 export function validateCriterion(text, criterion, facts) {
@@ -210,8 +207,9 @@ export function validateCriterion(text, criterion, facts) {
     // with any mandatory trigger is held for a person (unclear): never dropped on the label, never confirmed
     // from the trigger alone. Degree conflicts are confirmed only outside preferred sections, such as under
     // the education headings above.
+    // The trigger check reads the whole clause, parentheticals included: "(required; undergraduates only)".
+    if (section === 'preferred') return { ...result, reason: TRIGGER.test(clauseBody(clause.text)) ? 'soft_and_mandatory' : 'non_mandatory' };
     const wording = clauseWording(main);
-    if (section === 'preferred') return { ...result, reason: wording.trigger ? 'soft_and_mandatory' : 'non_mandatory' };
     if (softWording && !wording.mandatory) return { ...result, reason: 'non_mandatory' };
   } else if (section === 'preferred' || softWording) return { ...result, reason: 'non_mandatory' };
   if (criterion.status !== 'conflicts') return result;
