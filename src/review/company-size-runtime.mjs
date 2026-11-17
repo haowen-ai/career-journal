@@ -6,6 +6,7 @@ import { redact } from '../runtime/redact.mjs';
 import { buildCodexArgv } from './judge.mjs';
 import { createJevAdapter } from './second-opinion.mjs';
 import { claudeCaller } from './claude-judge.mjs';
+import { openaiCaller } from './openai-judge.mjs';
 import { ensureCompanySizes, loadCompanySizes, saveSizeDecisions, SIZE_CONCURRENCY, SIZE_JEV_FAILURE_STREAK, SIZE_QUESTION, SIZE_THRESHOLDS } from './company-size.mjs';
 
 // The runtime side of the per-company size decision (src/review/company-size.mjs): one Jev question,
@@ -59,8 +60,8 @@ export function companySizeJev(reviewPolicy = {}, { adapter, thresholds = SIZE_T
 // primary tier's model and key instead; its failures throw with the stable Claude error text (e.g. "Claude API HTTP 402").
 export function companySizeModel(reviewPolicy = {}, { runImpl, prompt, claudeClient } = {}) {
   const primary = reviewPolicy?.judge?.primary;
-  if (primary?.runner === 'claude') {
-    const caller = claudeCaller({ ...primary, ...(claudeClient ? { client: claudeClient } : {}) });
+  if (primary?.runner === 'claude' || primary?.runner === 'openai') {
+    const caller = primary.runner === 'openai' ? openaiCaller(primary) : claudeCaller({ ...primary, ...(claudeClient ? { client: claudeClient } : {}) });
     const valid = (output) => ['large', 'small'].includes(output?.size) && typeof output?.reason === 'string';
     return async (company, context = {}) => {
       const text = prompt ? prompt(company, context) : fill(DEFAULT_MODEL_PROMPT, { company, question: context.question ?? SIZE_QUESTION(company) });
