@@ -114,8 +114,15 @@ export function openaiCaller({ model, effort = 'low', maxTokens = 8192, timeoutM
       if (timeout.aborted) throw new ClaudeJudgeError('OpenAI API timeout', { code: 'unavailable', status: 'timeout' });
       throw new ClaudeJudgeError('OpenAI API network error', { code: 'unavailable' });
     }
+    // Reading the body can fail too (the connection drops or times out after the headers): that is transport.
+    let text;
+    try { text = await response.text(); } catch {
+      if (signal?.aborted) throw new ClaudeJudgeError('OpenAI API call cancelled', { code: 'cancelled' });
+      if (timeout.aborted) throw new ClaudeJudgeError('OpenAI API timeout', { code: 'unavailable', status: 'timeout' });
+      throw new ClaudeJudgeError('OpenAI API network error', { code: 'unavailable' });
+    }
     let json = null;
-    try { json = await response.json(); } catch { json = null; }
+    try { json = JSON.parse(text); } catch { json = null; }
     if (!response.ok) throw httpError(response.status, json, response.headers);
     return json;
   };

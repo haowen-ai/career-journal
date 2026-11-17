@@ -21,7 +21,7 @@ test('pruneOptionalNulls removes nulls of optional properties only, through $ref
   assert.deepEqual(pruneOptionalNulls({ a: 'v', b: null, c: null }, SCHEMA), { a: 'v' });
 });
 
-const reply = (status, body) => async () => ({ ok: status < 400, status, headers: new Headers(), json: async () => body });
+const reply = (status, body) => async () => ({ ok: status < 400, status, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) });
 const caller = (fetchImpl) => openaiCaller({ model: 'm', maxRetries: 0, fetchImpl, resolveSecret: async () => ({ value: 'k' }) });
 
 test('a strict answer is parsed, pruned and validated; errors map to stable codes', async () => {
@@ -31,4 +31,9 @@ test('a strict answer is parsed, pruned and validated; errors map to stable code
   await assert.rejects(caller(reply(429, { error: { code: 'insufficient_quota' } })).call({ prompt: 'p', system: null, schema: SCHEMA }), { code: 'billing' });
   await assert.rejects(caller(reply(401, { error: { code: 'invalid_api_key' } })).call({ prompt: 'p', system: null, schema: SCHEMA }), { code: 'auth' });
   await assert.rejects(caller(reply(429, { error: { code: 'rate_limit_exceeded' } })).call({ prompt: 'p', system: null, schema: SCHEMA }), { code: 'rate_limited' });
+});
+
+test('a body that fails to read after the headers is a transport failure (unavailable), not invalid output', async () => {
+  const broken = async () => ({ ok: true, status: 200, headers: new Headers(), text: async () => { throw new TypeError('terminated'); } });
+  await assert.rejects(caller(broken).call({ prompt: 'p', system: null, schema: SCHEMA }), { code: 'unavailable' });
 });
