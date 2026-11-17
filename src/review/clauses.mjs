@@ -83,7 +83,11 @@ function normalizedWithOffsets(text) {
       if (/\s/u.test(char)) {
         if (value && !value.endsWith(' ')) { value += ' '; starts.push(offset); ends.push(offset + character.length); }
         else if (value.endsWith(' ')) ends[ends.length - 1] = offset + character.length;
-      } else { value += char; starts.push(offset); ends.push(offset + character.length); }
+      } else {
+        // One entry per UTF-16 unit of value, so value indexes (emoji are two units) map back correctly.
+        value += char;
+        for (let unit = 0; unit < char.length; unit += 1) { starts.push(offset); ends.push(offset + character.length); }
+      }
     }
     offset += character.length;
   }

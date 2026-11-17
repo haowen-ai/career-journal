@@ -95,3 +95,12 @@ test('[L2] an alias in the user overrides makes a board name match an exempt bra
   const exempt = exemptVerdict({ ...args, verdict, company: 'Example Chocolate International', overrides: aliased, aliases: undefined });
   assert.deepEqual([exempt.decision, exempt.code], ['eligible', null]);
 });
+
+test('[L1] an emoji before the quote does not shift the mapped offsets; a full hard requirement stays whole (Q1)', async () => {
+  const { findQuote } = await clausesModule();
+  const text = `🌟 About the role 🌟\nRequirements\n- Must${NNBSP}know Scala.\nNext line`;
+  const found = findQuote(text, 'Must know Scala.');
+  assert.ok(found, 'the quote is found');
+  assert.equal(found.start, text.indexOf('Must'));
+  assert.equal(found.text, `Must${NNBSP}know Scala.`);
+});
