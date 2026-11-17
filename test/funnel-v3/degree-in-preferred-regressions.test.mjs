@@ -122,3 +122,35 @@ test('[B] genuine preferred-section and soft-worded clauses stay non_mandatory',
     assert.equal(verdict.decision, 'eligible', `${quote}: ${why(verdict)}`);
   }
 });
+
+// ===================================================================== review round 1 (Codex counterexamples)
+
+const TEN_WEEKS = Object.freeze([...FACTS, { id: 'availability', statement: 'Available for 10 weeks in summer 2027', polarity: 'constraint' }]);
+
+test('[B] a soft marker anywhere in a preferred-section clause keeps it non_mandatory (review r1)', async () => {
+  const { validateCriterion } = await clausesModule();
+  const { decide } = await decideModule();
+  const cases = [
+    ['Currently pursuing a PhD in Statistics is a plus for this role.', 'degree', FACTS],
+    ['Availability for a minimum of 12 weeks.', 'availability', TEN_WEEKS],
+  ];
+  for (const [quote, key, facts] of cases) {
+    const text = `${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• ${quote}\n• Experience with Tableau.\n`;
+    const criterion = conflict(quote, [key], key);
+    const validation = validateCriterion(text, criterion, facts);
+    assert.equal(validation.reason, 'non_mandatory', quote);
+    assert.equal(validation.confirmedConflict, false, quote);
+    const verdict = decide({ snapshotText: text, judgment: decided([criterion]), facts, policy: REVIEW_POLICY, tier: 'escalation' });
+    assert.equal(verdict.decision, 'eligible', `${quote}: ${why(verdict)}`);
+  }
+});
+
+test('[B] an HTML <br> inside one list item does not end the clause; a quote before it is partial (review r1)', async () => {
+  const { validateCriterion } = await clausesModule();
+  const text = `${HEAD}<p><strong>Required Qualifications</strong></p><ul><li>Proficiency in SQL.</li><li>Must be pursuing a bachelor's degree<br>or a master's degree in Statistics.</li></ul><p>Equal opportunity employer.</p>`;
+  const partial = validateCriterion(text, conflict("Must be pursuing a bachelor's degree"), FACTS);
+  assert.equal(partial.reason, 'partial_clause', JSON.stringify(partial));
+  assert.equal(partial.confirmedConflict, false);
+  const whole = validateCriterion(text, conflict("Must be pursuing a bachelor's degree<br>or a master's degree in Statistics."), FACTS);
+  assert.equal(whole.confirmedConflict, true, `the whole OR condition, quoted with its <br>, is one clause: ${JSON.stringify(whole)}`);
+});

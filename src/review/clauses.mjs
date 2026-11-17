@@ -25,13 +25,14 @@ function headingKind(line) {
   return null;
 }
 
-// An HTML snapshot (often one long line) is read with each block tag turned into a line break and every
-// other tag blanked, padded to the same length so offsets still index the original text.
-const BLOCK_TAG = /<\/?(?:p|div|li|ul|ol|br|h[1-6]|tr|table|section)\b[^>]*>/gi;
+// An HTML snapshot (often one long line) is read with each block container tag turned into a line break and
+// every other tag blanked, padded to the same length so offsets still index the original text. A <br> inside
+// one item is not a clause end: "X<br>or Y" stays one clause.
+const BLOCK_TAG = /<\/?(?:p|div|li|ul|ol|h[1-6]|tr|table|section)\b[^>]*>/gi;
+const blankTags = (text) => text.replace(/<\/?[a-z][^>]*>/gi, (tag) => ' '.repeat(tag.length));
 function lineView(text) {
-  if (!/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/i.test(text)) return text;
-  return text.replace(BLOCK_TAG, (tag) => `${' '.repeat(tag.length - 1)}\n`)
-    .replace(/<\/?[a-z][^>]*>/gi, (tag) => ' '.repeat(tag.length));
+  if (!/<\/?(?:p|div|li|ul|ol|h[1-6]|tr|section)\b[^>]*>/i.test(text)) return text;
+  return blankTags(text.replace(BLOCK_TAG, (tag) => `${' '.repeat(tag.length - 1)}\n`));
 }
 
 export function segmentSections(text) {
@@ -157,11 +158,13 @@ export function validateCriterion(text, criterion, facts) {
     || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main);
   // A section label alone never drops a clause with mandatory wording: heading detection can mislabel a
   // section, so such a clause goes through the clause and fact checks below and holds if they cannot confirm.
-  const mandatoryWording = /\b(?:must|required|currently (?:pursuing|enrolled)|minimum)\b/i.test(main);
+  // Under a preferred heading a soft marker anywhere in the clause wins over mandatory wording.
+  const softAnywhere = /\b(?:preferred|preferably|optional|nice.to.have|bonus|a plus|an advantage|advantageous|ideally|desired|desirable|not required)\b/i.test(main);
+  const mandatoryWording = !softAnywhere && /\b(?:must|required|(?:currently )?enrolled in)\b/i.test(main);
   if (softWording || (section === 'preferred' && !mandatoryWording)) return { ...result, reason: 'non_mandatory' };
   if (criterion.status !== 'conflicts') return result;
   const body = normalizeQuote(clauseBody(clause.text)).trim();
-  const quote = normalizeQuote(clauseBody(lineView(criterion.quote))).trim();
+  const quote = normalizeQuote(clauseBody(blankTags(criterion.quote))).trim();
   if (found.end > clause.end || quote !== body) return { ...result, valid: false, reason: 'partial_clause' };
   const cited = (criterion.fact_ids ?? []).map((id) => facts.find((fact) => fact.id === id));
   const conflicting = cited.filter((fact) => ['lacks', 'constraint'].includes(fact?.polarity));
