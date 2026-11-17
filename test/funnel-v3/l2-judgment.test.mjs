@@ -52,9 +52,12 @@ test('[L2] "or equivalent practical experience" is rechecked by the stronger mod
   assert.equal(result.escalate, true);
 });
 
-test('[L2] a preferred-section quote mislabeled required by the model never blocks', async () => {
+// Amended (degree-in-preferred round 5): a degree conflict under a preferred heading without a soft marker is
+// held for a person (unclear) rather than passed; unclear is a hold, not a block.
+test('[L2] a preferred-section degree quote mislabeled required by the model never blocks; without a soft marker it is held as unclear', async () => {
   const result = await decideOn('preferredMislabel', 'preferredMislabel');
-  assert.equal(result.decision, 'eligible');
+  assert.equal(result.decision, 'unclear');
+  assert.notEqual(result.decision, 'not_eligible');
 });
 
 test('[L2] a conflict without a lacks/constraint fact is unclear, not not_eligible', async () => {

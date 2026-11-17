@@ -93,19 +93,19 @@ test('[B] a degree clause with mandatory wording under a preferred heading is he
   }
 });
 
-test('[B] genuine preferred-section and soft-worded clauses stay non_mandatory', async () => {
+test('[B] soft-worded degree clauses and non-degree preferred-section clauses stay non_mandatory', async () => {
   const { validateCriterion } = await clausesModule();
   const cases = [
     [`${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• MBA a plus.\n`, 'MBA a plus.'],
     [`${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred: MBA a plus\n`, 'Preferred: MBA a plus'],
-    [`${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• Pursuing an MBA.\n`, 'Pursuing an MBA.'],
-    [`${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• Experience with Tableau.\n`, 'Experience with Tableau.'],
+    [`${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• Experience with Tableau.\n`, 'Experience with Tableau.', 'requirement'],
   ];
-  for (const [text, quote] of cases) {
-    const validation = validateCriterion(text, conflict(quote), FACTS);
+  for (const [text, quote, key = 'degree'] of cases) {
+    const criterion = conflict(quote, [key === 'degree' ? 'degree' : 'scala'], key);
+    const validation = validateCriterion(text, criterion, FACTS);
     assert.equal(validation.reason, 'non_mandatory', quote);
     assert.equal(validation.confirmedConflict, false, quote);
-    const verdict = await decideWith(text, [conflict(quote)]);
+    const verdict = await decideWith(text, [criterion]);
     assert.equal(verdict.decision, 'eligible', `${quote}: ${why(verdict)}`);
   }
 });

@@ -161,7 +161,7 @@ export function findQuote(text, quote) {
   return { start, end, text: text.slice(start, end) };
 }
 
-// Degree clauses only: mandatory triggers and soft markers, by position within each part of a clause
+// Degree clauses outside preferred sections: mandatory triggers and soft markers, by position within each part of a clause
 // (split on ";" and sentence ends). A part is mandatory when a trigger comes before its first soft marker, unless a soft marker is the
 // part's predicate ("… is a plus"). Attributive "a preferred graduation date" is not a soft marker.
 const TRIGGER = /\b(?:must|required|(?:currently )?enrolled in)\b/i;
@@ -203,14 +203,15 @@ export function validateCriterion(text, criterion, facts) {
   const softWording = /\b(?:preferred|optional|nice.to.have|bonus(?: points)?|not required|a plus)\b\s*[.!?]?\s*$/i.test(main)
     || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main);
   if (criterion.key === 'degree') {
-    // Degree only: heading detection can mislabel a section, so under a preferred heading a degree clause
-    // with any mandatory trigger is held for a person (unclear): never dropped on the label, never confirmed
-    // from the trigger alone. Degree conflicts are confirmed only outside preferred sections, such as under
-    // the education headings above.
-    // The trigger check reads the whole clause, parentheticals included: "(required; undergraduates only)".
-    if (section === 'preferred') return { ...result, reason: TRIGGER.test(clauseBody(clause.text)) ? 'soft_and_mandatory' : 'non_mandatory' };
-    const wording = clauseWording(main);
-    if (softWording && !wording.mandatory) return { ...result, reason: 'non_mandatory' };
+    // Degree only: heading detection can mislabel a section, so a degree conflict under a preferred heading
+    // passes as non_mandatory only when the clause itself carries an explicit soft marker (parentheticals
+    // included). Otherwise it is held for a person (unclear), whatever the wording; it is never confirmed on
+    // the label. Degree conflicts are confirmed only outside preferred sections, e.g. under Education headings.
+    if (section === 'preferred') {
+      const soft = criterion.status === 'conflicts' ? SOFT.test(clauseBody(clause.text).replace(ATTRIBUTIVE, ' ')) : true;
+      return { ...result, reason: soft ? 'non_mandatory' : 'soft_and_mandatory' };
+    }
+    if (softWording && !clauseWording(main).mandatory) return { ...result, reason: 'non_mandatory' };
   } else if (section === 'preferred' || softWording) return { ...result, reason: 'non_mandatory' };
   if (criterion.status !== 'conflicts') return result;
   const body = normalizeQuote(clauseBody(clause.text)).trim();
