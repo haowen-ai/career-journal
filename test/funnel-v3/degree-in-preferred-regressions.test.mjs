@@ -79,19 +79,18 @@ test('[B] a one-line HTML body is split on block tags; its Education paragraph i
   assert.deepEqual([verdict.decision, verdict.code], ['not_eligible', 'degree'], why(verdict));
 });
 
-test('[B] mandatory wording is never dropped as non_mandatory on section alone; unconfirmed it holds as unclear', async () => {
+test('[B] a degree clause with mandatory wording under a preferred heading is held for a person, not dropped or confirmed', async () => {
   const { validateCriterion } = await clausesModule();
   const quote = 'Must be currently enrolled in an undergraduate program.';
   const text = `${HEAD}Required Qualifications\n• Proficiency in SQL.\nPreferred Qualifications\n• Experience with Tableau.\n• ${quote}\n`;
-  const validation = validateCriterion(text, conflict(quote), FACTS);
-  assert.equal(validation.section, 'preferred', 'precondition: the clause really sits under a preferred heading');
-  assert.notEqual(validation.reason, 'non_mandatory');
-  assert.equal(validation.confirmedConflict, true, 'the normal clause and fact checks still run and confirm');
-  // The same clause quoted only in part cannot be confirmed: it holds instead of passing.
-  const partial = validateCriterion(text, conflict('currently enrolled in an undergraduate program'), FACTS);
-  assert.equal(partial.reason, 'partial_clause');
-  const verdict = await decideWith(text, [conflict('currently enrolled in an undergraduate program')]);
-  assert.equal(verdict.decision, 'unclear', why(verdict));
+  for (const quoted of [quote, 'currently enrolled in an undergraduate program']) {
+    const validation = validateCriterion(text, conflict(quoted), FACTS);
+    assert.equal(validation.section, 'preferred', 'precondition: the clause really sits under a preferred heading');
+    assert.equal(validation.reason, 'soft_and_mandatory', quoted);
+    assert.equal(validation.confirmedConflict, false, quoted);
+    const verdict = await decideWith(text, [conflict(quoted)]);
+    assert.equal(verdict.decision, 'unclear', `${quoted}: ${why(verdict)}`);
+  }
 });
 
 test('[B] genuine preferred-section and soft-worded clauses stay non_mandatory', async () => {

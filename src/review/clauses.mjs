@@ -161,8 +161,8 @@ export function findQuote(text, quote) {
   return { start, end, text: text.slice(start, end) };
 }
 
-// Mandatory triggers and soft markers, by position within each part of a clause (split on ";" and sentence
-// ends). A part is mandatory when a trigger comes before its first soft marker, unless a soft marker is the
+// Degree clauses only: mandatory triggers and soft markers, by position within each part of a clause
+// (split on ";" and sentence ends). A part is mandatory when a trigger comes before its first soft marker, unless a soft marker is the
 // part's predicate ("… is a plus"). Attributive "a preferred graduation date" is not a soft marker.
 const TRIGGER = /\b(?:must|required|(?:currently )?enrolled in)\b/i;
 const SOFT = /\b(?:preferred|preferably|optional|nice.to.have|bonus|a plus|an advantage|advantageous|ideally|desired|desirable|not required|could (?:include|be required)|depending on the role)\b/i;
@@ -205,17 +205,15 @@ export function validateCriterion(text, criterion, facts) {
   while (/\([^()]*\)/.test(main)) main = main.replace(/\([^()]*\)/g, '');
   const softWording = /\b(?:preferred|optional|nice.to.have|bonus(?: points)?|not required|a plus)\b\s*[.!?]?\s*$/i.test(main)
     || /\b(?:could (?:include|be required)|depending on the role)\b/i.test(main);
-  const wording = clauseWording(main);
-  if (section === 'preferred') {
-    // Heading detection can mislabel a section, so a preferred label alone never drops a clause whose
-    // mandatory wording comes first. A degree conflict that mixes in any mandatory wording is held for a
-    // person (unclear) rather than passed or confirmed on the label.
-    if (!wording.mandatory) {
-      if (criterion.key === 'degree' && criterion.status === 'conflicts' && wording.trigger) return { ...result, reason: 'soft_and_mandatory' };
-      return { ...result, reason: 'non_mandatory' };
-    }
-    if (criterion.key === 'degree' && criterion.status === 'conflicts' && wording.soft) return { ...result, reason: 'soft_and_mandatory' };
-  } else if (softWording && !wording.mandatory) return { ...result, reason: 'non_mandatory' };
+  if (criterion.key === 'degree') {
+    // Degree only: heading detection can mislabel a section, so under a preferred heading a degree clause
+    // with any mandatory trigger is held for a person (unclear): never dropped on the label, never confirmed
+    // from the trigger alone. Degree conflicts are confirmed only outside preferred sections, such as under
+    // the education headings above.
+    const wording = clauseWording(main);
+    if (section === 'preferred') return { ...result, reason: wording.trigger ? 'soft_and_mandatory' : 'non_mandatory' };
+    if (softWording && !wording.mandatory) return { ...result, reason: 'non_mandatory' };
+  } else if (section === 'preferred' || softWording) return { ...result, reason: 'non_mandatory' };
   if (criterion.status !== 'conflicts') return result;
   const body = normalizeQuote(clauseBody(clause.text)).trim();
   const quote = normalizeQuote(clauseBody(blankTags(criterion.quote))).trim();

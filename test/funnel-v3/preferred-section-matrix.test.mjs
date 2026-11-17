@@ -23,7 +23,7 @@ const CASES = [
   ['r1-br-partial', html(`<ul><li>${BR_OR}</li></ul>`), conflict("Must be pursuing a bachelor's degree"), FACTS, 'unclear', 'partial_clause'],
   ['r1-br-whole', html(`<ul><li>${BR_OR}</li></ul>`), conflict(BR_OR), FACTS, 'not_eligible', null],
   // Codex round 2
-  ['r2-must-with-preferred-date', preferred('Must be currently enrolled in an undergraduate program with a preferred graduation date of May 2028.'), conflict('Must be currently enrolled in an undergraduate program with a preferred graduation date of May 2028.'), FACTS, 'not_eligible', null],
+  ['r2-must-with-preferred-date', preferred('Must be currently enrolled in an undergraduate program with a preferred graduation date of May 2028.'), conflict('Must be currently enrolled in an undergraduate program with a preferred graduation date of May 2028.'), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r2-education-br-heading', html("<p><strong>Preferred Qualifications</strong></p><ul><li>Experience with cloud platforms.</li></ul><p>Education<br>Currently enrolled as an undergraduate junior or senior pursuing a bachelor's degree.</p>"), conflict("Currently enrolled as an undergraduate junior or senior pursuing a bachelor's degree."), FACTS, 'not_eligible', null],
   // Live cases
   ['live-cvs-education-colon', EDUCATION_AFTER_PREFERRED, conflict(CURRENTLY_PURSUING), FACTS, 'not_eligible', null],
@@ -36,13 +36,20 @@ const CASES = [
   ['soft-tableau', preferred('Experience with Tableau, ideally in a consulting setting.'), conflict('Experience with Tableau, ideally in a consulting setting.', ['scala'], 'requirement'), FACTS, 'eligible', 'non_mandatory'],
   // [L2] a preferred-section degree quote the model labelled required
   ['l2-preferred-mislabel', SNAPSHOTS.preferredMislabel, JUDGMENTS.preferredMislabel.criteria[0], FACTS, 'eligible', 'non_mandatory'],
-  // Adversarial
+  // Adversarial (degree)
   ['adv-required-then-plus-in-required', required("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'not_eligible', null],
-  ['adv-required-then-plus-in-preferred', preferred("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'unclear', undefined],
+  ['adv-required-then-plus-in-preferred', preferred("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), conflict("Required: currently enrolled in an undergraduate program; a master's degree is a plus."), FACTS, 'unclear', 'soft_and_mandatory'],
   ['adv-education-br-or-partial', html("<p><strong>Preferred Qualifications</strong></p><ul><li>Experience with cloud platforms.</li></ul><p>Education<br>Bachelor's degree<br>or Master's degree in Statistics.</p>"), conflict("Bachelor's degree"), FACTS, 'unclear', 'partial_clause'],
   ['adv-strong-education-same-p', html('<p><strong>Preferred Qualifications</strong> Experience with cloud platforms. <strong>Education</strong> Currently enrolled as an undergraduate junior or senior.</p>'), conflict('Currently enrolled as an undergraduate junior or senior.'), FACTS, 'not_eligible', null],
-  ['adv-soft-then-must-degree', preferred("Bachelor's degree preferred; must be enrolled in an accredited university."), conflict("Bachelor's degree preferred; must be enrolled in an accredited university."), FACTS, 'unclear', undefined],
-  ['adv-enrolled-is-a-plus-degree', preferred('Enrolled in a PhD program is a plus.'), conflict('Enrolled in a PhD program is a plus.'), FACTS, 'unclear', undefined],
+  ['adv-soft-then-must-degree', preferred("Bachelor's degree preferred; must be enrolled in an accredited university."), conflict("Bachelor's degree preferred; must be enrolled in an accredited university."), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['adv-enrolled-is-a-plus-degree', preferred('Enrolled in a PhD program is a plus.'), conflict('Enrolled in a PhD program is a plus.'), FACTS, 'unclear', 'soft_and_mandatory'],
+  // Codex round 3: non-degree criteria under a preferred heading behave exactly as on baseline.
+  ['r3-scala-negated-required', preferred('No prior Scala experience is required; Scala experience is preferred.'), conflict('No prior Scala experience is required; Scala experience is preferred.', ['scala'], 'requirement'), FACTS, 'eligible', 'non_mandatory'],
+  ['r3-scala-attributive-required', preferred('Experience with required Scala libraries preferred.'), conflict('Experience with required Scala libraries preferred.', ['scala'], 'requirement'), FACTS, 'eligible', 'non_mandatory'],
+  ['r3-must-non-degree-in-preferred', preferred('Must have used Scala in production.'), conflict('Must have used Scala in production.', ['scala'], 'requirement'), FACTS, 'eligible', 'non_mandatory'],
+  // Degree under a preferred heading with any trigger: held for a person, never passed and never confirmed.
+  ['r3-degree-negated', preferred("A bachelor's degree is not required; a master's is preferred."), conflict("A bachelor's degree is not required; a master's is preferred."), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r3-degree-attributive', preferred('A degree in one of the required fields, such as Statistics, is preferred.'), conflict('A degree in one of the required fields, such as Statistics, is preferred.'), FACTS, 'unclear', 'soft_and_mandatory'],
 ];
 
 for (const [id, text, criterion, facts, decision, reason] of CASES) {
