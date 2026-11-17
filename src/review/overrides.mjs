@@ -28,7 +28,7 @@ export { companyExcluded };
 //     lead withdrawn by that rule may be restored by an eligible review.
 //   company-overrides.json also takes (all optional, backward compatible):
 //     aliases { "<name as boards write it>": "<canonical company>" } — one alias map for exclusion,
-//       size, caps and limits, joined with the screening policy's companyAliases.
+//       size, caps, limits and the location exemption, joined with the screening policy's companyAliases.
 //     limits [{ company, max, window: '90d' | '<n>d' | 'active' | 'cycle', cycleStart? }] — per-company
 //       limits (src/review/limits.mjs). A rolling-window entry replaces the default cap for that company;
 //       'active' counts applications in progress; 'cycle' counts submissions since cycleStart. max 0 is an
@@ -178,14 +178,23 @@ export function withOverrides(screeningPolicy = {}, overrides) {
     duplicateCheck: o.duplicateCheck ?? null, identityOptions: { companyAliases: aliases, jobIdFormats: o.duplicateCheck?.jobIdUrlFormats ?? [] } };
 }
 
+// The user's alias map (company-overrides.json aliases) applies here too, joined with the caller's aliases as withOverrides joins them.
 export function locationExempt(company, overrides, aliases = {}) {
-  return Boolean(company) && sameCompany(overrides?.locationExempt?.brands, company, aliases);
+  return Boolean(company) && sameCompany(overrides?.locationExempt?.brands, company, { ...(aliases ?? {}), ...(overrides?.aliases ?? {}) });
 }
 
 // A place is in the US when it names a US state or the US, or ends in a US state
 // code ("Atlanta, GA"); any other country, or no state or country, is not.
+// Boards also write a German city with the country code ", DE", which reads like
+// Delaware; these cities are taken as Germany.
+const GERMAN_CITIES = new Set(['dusseldorf', 'duesseldorf', 'herzogenaurach', 'munich', 'munchen', 'muenchen', 'berlin', 'hamburg',
+  'frankfurt', 'frankfurt am main', 'cologne', 'koln', 'koeln', 'stuttgart']);
+const cityKey = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
 export function usPlace(place) {
   const value = String(place ?? '');
+  const german = /^\s*([^,]+?)\s*,\s*DE\s*$/i.exec(value);
+  if (german && GERMAN_CITIES.has(cityKey(german[1]))) return false;
   const country = countryOf(value);
   if (country) return country === 'US';
   const code = /,\s*([A-Z]{2})\b/.exec(value)?.[1];

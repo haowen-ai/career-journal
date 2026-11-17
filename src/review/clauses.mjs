@@ -93,11 +93,22 @@ function normalizedWithOffsets(text) {
 
 export function normalizeQuote(text) { return normalizedWithOffsets(text).value; }
 
+// An exact match first; otherwise a match after normalizing both sides the way
+// normalizeQuote does (any Unicode space such as U+202F or U+00A0, and any run of
+// whitespace, is one plain space), mapped back to offsets in the original text.
 export function findQuote(text, quote) {
   if (typeof quote !== 'string' || !quote.trim()) return null;
-  const position = String(text).indexOf(quote);
-  if (position < 0) return null;
-  return { start: position, end: position + quote.length, text: quote };
+  text = String(text);
+  const position = text.indexOf(quote);
+  if (position >= 0) return { start: position, end: position + quote.length, text: quote };
+  const needle = normalizeQuote(quote);
+  if (!needle) return null;
+  const haystack = normalizedWithOffsets(text);
+  const index = haystack.value.indexOf(needle);
+  if (index < 0) return null;
+  const start = haystack.starts[index];
+  const end = haystack.ends[index + needle.length - 1];
+  return { start, end, text: text.slice(start, end) };
 }
 
 export function validateCriterion(text, criterion, facts) {
