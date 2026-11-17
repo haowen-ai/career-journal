@@ -146,7 +146,8 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     const remember = seen ? db.prepare('INSERT OR IGNORE INTO seen_ids (source,partition,listing_id,url,first_seen_at,first_run_id) VALUES (?,?,?,?,?,?)') : null;
     // Plan 2026-11-17: every enumerated row marks its id as present; a classified row stamps the rules it was classified
     // under, its signature and its posting; a deferred row clears its rules hash so the next run reads it with details.
-    const recordSizeDrop = db.prepare('INSERT OR IGNORE INTO scan_size_drops (company,first_dropped_at) VALUES (?,?)');
+    const unmarkList = seen ? db.prepare('UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=?') : null;
+    const recordSizeDrop =db.prepare('INSERT OR IGNORE INTO scan_size_drops (company,first_dropped_at) VALUES (?,?)');
     const touchSeen = seen ? db.prepare('UPDATE seen_ids SET last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
     const deferSeen = seen ? db.prepare('UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
     const stampSeen = seen ? db.prepare(`UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
@@ -176,6 +177,9 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
           }
           if (seen.skip && current && previous.signature && DETAIL_SKIPPING_SOURCES.has(record.source)) {
             deferSeen.run(now, runId ?? null, record.source, partition, key);
+            // In the same transaction: the list loses its current-rules mark, so even if this run dies the next one
+            // gets no early stop for the list and reaches the deferred id.
+            unmarkList.run(record.source, partition);
             counts.skippedKnown += 1;
             counts.deferredChanged += 1;
             continue;

@@ -167,6 +167,21 @@ test('a known CareerOps id whose title changed is deferred: skipped tonight, the
   assert.deepEqual(Object.keys(seenArgs[4].watermarks ?? {}), [GH], 'a complete read under current rules gives the watermark back');
 });
 
+test('a deferral survives a run that dies after the deferring batch: the next run gets no watermark for the list', async () => {
+  const db = freshDb();
+  const seenArgs = [];
+  await coScan(db, 'scan-1', T0, [coRow(1), coRow(2)], { seenArgs });
+  await coScan(db, 'scan-2', at(1), [coRow(1), coRow(2)], { seenArgs });
+  await assert.rejects(runScan({ db, profile: CO_PROFILE, runId: 'scan-3', now: at(2), policy: SCREENING_POLICY, incremental: ON,
+    collect: async (_profile, { onBatch }) => {
+      onBatch({ source: 'careerops', partition: GH, records: [coRow(1, { title: 'Analyst', description: '' }), coRow(2)], rawCount: 2 });
+      throw new Error('collector died');
+    } }), /collector died/);
+  await coScan(db, 'scan-4', at(3), [coRow(1, { title: 'Analyst Intern, Summer 2027' }), coRow(2)], { seenArgs });
+  assert.equal(seenArgs.at(-1).watermarks, null, 'no early stop past the deferred id');
+  assert.deepEqual([...seenArgs.at(-1).knownListings[GH]], ['2']);
+});
+
 test('after a rule change the known file and watermarks wait for current-rule reads', async () => {
   const db = freshDb();
   const seenArgs = [];
