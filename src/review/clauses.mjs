@@ -200,6 +200,7 @@ function clauseParts(clause) {
 
 // A soft marker counts only in the part(s) the quote covers; every covered part needs one. The range checked
 // is the clause widened to the whole quote, so a quote running past the clause is checked over its full span.
+// It is read in the section view, where <br>, block tags and <strong> boundaries are line breaks.
 // A quote that covers no part cannot be placed, so it is not soft.
 function quotedPartsAreSoft(text, clause, found) {
   const start = Math.min(clause.start, found.start);
@@ -239,7 +240,7 @@ export function validateCriterion(text, criterion, facts) {
     // soft marker (parentheticals included). Otherwise it is held for a person (unclear), whatever the wording; it is never confirmed on
     // the label. Degree conflicts are confirmed only outside preferred sections, e.g. under Education headings.
     if (section === 'preferred') {
-      const soft = criterion.status !== 'conflicts' || quotedPartsAreSoft(text, clause, found);
+      const soft = criterion.status !== 'conflicts' || quotedPartsAreSoft(views(raw).section, clause, found);
       return { ...result, reason: soft ? 'non_mandatory' : 'soft_and_mandatory' };
     }
     if (softWording && !clauseWording(main).mandatory) return { ...result, reason: 'non_mandatory' };

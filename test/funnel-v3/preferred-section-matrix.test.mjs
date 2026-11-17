@@ -70,6 +70,10 @@ const CASES = [
   ['r7-degree-quote-crosses-sentence', preferredProse('Prior SQL experience is a plus. Undergraduates only.'), conflict('SQL experience is a plus. Undergraduates only.'), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r7-degree-quote-three-sentences', preferredProse('Prior SQL experience is a plus. Python is a plus. Undergraduates only.'), conflict('SQL experience is a plus. Python is a plus. Undergraduates only.'), FACTS, 'unclear', 'soft_and_mandatory'],
   ['r7-degree-quote-crosses-line-unpunctuated', preferredProse('Prior SQL experience is a plus\nUndergraduates only'), conflict('SQL experience is a plus\nUndergraduates only'), FACTS, 'unclear', 'soft_and_mandatory'],
+  // Codex round 8: an HTML <br> inside the quote splits parts for the soft-marker check.
+  ['r8-degree-quote-crosses-br', html('<p><strong>Preferred Qualifications</strong></p><p>Prior SQL experience is a plus<br>Undergraduates only</p>'), conflict('SQL experience is a plus<br>Undergraduates only'), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r8-degree-quote-crosses-br-slash', html('<p><strong>Preferred Qualifications</strong></p><p>Prior SQL experience is a plus<br/>Undergraduates only</p>'), conflict('SQL experience is a plus<br/>Undergraduates only'), FACTS, 'unclear', 'soft_and_mandatory'],
+  ['r8-degree-quote-crosses-br-space-slash', html('<p><strong>Preferred Qualifications</strong></p><p>Prior SQL experience is a plus<br />Undergraduates only</p>'), conflict('SQL experience is a plus<br />Undergraduates only'), FACTS, 'unclear', 'soft_and_mandatory'],
 ];
 
 for (const [id, text, criterion, facts, decision, reason] of CASES) {
