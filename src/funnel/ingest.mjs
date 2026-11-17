@@ -139,6 +139,12 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     // Keys known before this batch, per source of this list (read once): listing id → { signature, rulesHash }.
     const known = new Map();
     const knownOf = (recordSource) => {
+      // A list marked as fully read under other rules loses that mark the moment this batch classifies rows under these
+      // rules (same transaction): a later return to the old rules must not bring back its early stop over ids stamped
+      // here.
+      if (!known.has(recordSource) && seen?.rulesHash != null) {
+        db.prepare('UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=? AND rules_hash IS NOT NULL AND rules_hash<>?').run(recordSource, partition, seen.rulesHash);
+      }
       if (!known.has(recordSource)) known.set(recordSource, new Map(db.prepare('SELECT listing_id,signature,rules_hash FROM seen_ids WHERE source=? AND partition=?')
         .all(recordSource, partition).map((row) => [row.listing_id, { signature: row.signature, rulesHash: row.rules_hash }])));
       return known.get(recordSource);

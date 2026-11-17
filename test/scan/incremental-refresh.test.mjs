@@ -182,6 +182,21 @@ test('a deferral survives a run that dies after the deferring batch: the next ru
   assert.deepEqual([...seenArgs.at(-1).knownListings[GH]], ['2']);
 });
 
+test('rules A, a partial read under B, back to A: no early stop until the ids stamped under B are read again', async () => {
+  const db = freshDb();
+  const seenArgs = [];
+  await coScan(db, 'scan-1', T0, [coRow(1), coRow(2)], { seenArgs });
+  const b = { ...SCREENING_POLICY, reallowedCompanies: ['Somebody Else'] };
+  await coScan(db, 'scan-2', at(1), [coRow(1)], { seenArgs, policy: b, collection: 'page_failed' });
+  await coScan(db, 'scan-3', at(2), [coRow(2)], { seenArgs, collection: 'page_failed' });
+  assert.equal(seenArgs.at(-1).watermarks, null, 'back on A, the list is not marked fully read');
+  assert.deepEqual([...seenArgs.at(-1).knownListings[GH]], ['2']);
+  await coScan(db, 'scan-4', at(3), [coRow(1), coRow(2)], { seenArgs });
+  assert.equal(seenArgs.at(-1).watermarks, null);
+  await coScan(db, 'scan-5', at(4), [coRow(1), coRow(2)], { seenArgs });
+  assert.deepEqual(Object.keys(seenArgs.at(-1).watermarks ?? {}), [GH], 'a complete read under A restores it');
+});
+
 test('after a rule change the known file and watermarks wait for current-rule reads', async () => {
   const db = freshDb();
   const seenArgs = [];
