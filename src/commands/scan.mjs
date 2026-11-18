@@ -12,11 +12,14 @@ import { loadDirectionRules } from '../review/direction.mjs';
 import { engagementRules, titleScreenRules } from '../funnel/classify.mjs';
 import { attachBrowserList, failedLists, knownListings, markListUnreadable } from '../scan/browser-list.mjs';
 import { incrementalSettings } from '../funnel/seen.mjs';
+import { DEFAULT_EXTERNAL_STOPS, DEFAULT_MAX_EXTERNAL_DOWN, listCoverage, nightVerdict } from '../funnel/coverage.mjs';
+import { refreshDailyCoverage } from '../review/receipt.mjs';
 
 const usage = `Usage: career-journal scan run [--dry-run] [--json] [--profile <path>]
        career-journal scan failed-lists [--json] [--known <provider:Company>]
        career-journal scan attach --partition <provider:Company> --file <rows.json> [--json]
-       career-journal scan attach --partition <provider:Company> --unreadable --reason <text> [--json]`;
+       career-journal scan attach --partition <provider:Company> --unreadable --reason <text> [--json]
+       career-journal scan coverage [--run <daily id>] [--review-active] [--live] [--external-stops a,b] [--max-external <n>] [--json]`;
 
 export function profileOption(parsed) {
   if (!Object.hasOwn(parsed.options, 'profile')) return undefined;
@@ -138,6 +141,11 @@ async function browserListCommand(parsed, io, runtime) {
         result = attachBrowserList(context.db, { partition, rows: rows?.rows ?? rows, now, policy: await scanPolicy(context), profile });
       }
     }
+    // The list is settled either way; a receipt that could not be refreshed is rebuilt by `scan coverage`.
+    if (parsed.subcommand === 'attach') {
+      try { await refreshDailyCoverage(context.db, context.root, { scanRunId: result.forScanRunId, now }); }
+      catch (error) { io.err(`Daily receipt coverage not updated: ${error.message}`); }
+    }
     if (parsed.options.json) io.out(redact(JSON.stringify(result, null, 2)));
     else if (parsed.subcommand === 'failed-lists') io.out(redact(result.lists.length
       ? result.lists.map((item) => `${item.partition}\t${item.careersUrl ?? '(no URL recorded)'}\t${item.status === 'partial' ? item.note : item.error ?? ''}`).join('\n')
@@ -152,8 +160,37 @@ async function browserListCommand(parsed, io, runtime) {
   } finally { context.db.close(); }
 }
 
+// The night verdict for health.sh: one `kind<TAB>code<TAB>text` line per finding, the verdict line first.
+async function coverageCommand(parsed, io, runtime) {
+  const context = await openHomeDatabase(parsed.options.home ?? process.cwd());
+  try {
+    const { options } = parsed;
+    const now = runtime.now?.() ?? new Date().toISOString();
+    const dailyRunId = typeof options.run === 'string' ? options.run : context.db.prepare("SELECT run_id FROM runs WHERE kind='daily' ORDER BY started_at DESC LIMIT 1").get()?.run_id;
+    if (!dailyRunId) { io.err('No daily run receipt'); return 1; }
+    const externalStops = typeof options['external-stops'] === 'string' ? options['external-stops'].split(',').map((item) => item.trim()).filter(Boolean) : DEFAULT_EXTERNAL_STOPS;
+    const maxExternalDown = options['max-external'] === undefined ? DEFAULT_MAX_EXTERNAL_DOWN : Number(options['max-external']);
+    if (!Number.isInteger(maxExternalDown) || maxExternalDown < 0) throw Object.assign(new Error('--max-external must be a whole number'), { exitCode: 1 });
+    const verdict = nightVerdict(context.db, { dailyRunId, now, reviewActive: options['review-active'] === true, live: options.live === true, externalStops, maxExternalDown });
+    if (options.json) {
+      const scanRunId = verdict.coverage?.scanRunId;
+      io.out(redact(JSON.stringify({ ...verdict, lists: scanRunId ? listCoverage(context.db, { scanRunId, now }).lists : [] }, null, 2)));
+      return 0;
+    }
+    const line = (kind, entry) => `${kind}\t${entry.code}\t${String(entry.text).replace(/[\t\r\n]+/g, ' ')}`;
+    io.out(redact([`verdict\t${verdict.verdict}\t${verdict.runId}`, ...verdict.failures.map((entry) => line('failure', entry)), ...verdict.pending.map((entry) => line('pending', entry)),
+      ...verdict.externals.map((entry) => line('external', entry)), ...verdict.warnings.map((entry) => line('warning', entry)), ...verdict.passes.map((entry) => line('pass', entry))].join('\n')));
+    return 0;
+  } catch (error) {
+    if (error.exitCode !== 1) throw error;
+    io.err(error.message);
+    return 1;
+  } finally { context.db.close(); }
+}
+
 export async function scanCommand(parsed, io, runtime = {}) {
   if (['failed-lists', 'attach'].includes(parsed.subcommand)) return browserListCommand(parsed, io, runtime);
+  if (parsed.subcommand === 'coverage') return coverageCommand(parsed, io, runtime);
   if (parsed.subcommand !== 'run') throw new Error(usage);
   const home = parsed.options.home ?? process.cwd();
   const dryRun = parsed.options['dry-run'] === true;
