@@ -314,7 +314,7 @@ test('[A] a partition with quarantined rows is partial, never an ok census (revi
   assert.equal(summary.counts.quarantined, 1);
   assert.equal(health(summary, 'greenhouse:alpha')?.status, 'partial', 'an unaccounted quarantined record makes the census incomplete');
   assert.equal(health(summary, 'greenhouse:beta')?.status, 'ok', 'a clean board stays ok');
-  assert.equal(summary.status, 'partial');
+  assert.equal(summary.status, 'ok', 'plan 2026-11-18: the row only warns; the list itself stays partial');
   const row = db.prepare("SELECT status, quarantined FROM run_sources WHERE run_id = 'scan-q' AND partition = 'greenhouse:alpha'").get();
   assert.notEqual(row.status, 'ok', 'the persisted census row cannot serve as absence evidence');
   assert.equal(row.quarantined, 1);

@@ -41,7 +41,7 @@ test('[A] migrate apply backs up an existing database before 006', async () => {
 
     const first = await migrateHome(home, {});
     assert.equal(first.dryRun, false);
-    assert.deepEqual(first.applied, [6, 7, 8, 9, 10, 11]);
+    assert.deepEqual(first.applied, [6, 7, 8, 9, 10, 11, 12]);
     assert.equal(typeof first.backup, 'string', 'a backup is taken before migration 006 is applied');
     assert.ok(existsSync(path.join(first.backup, 'manifest.json')), 'the backup directory carries a manifest');
     const second = await migrateHome(home, {});
@@ -98,7 +98,7 @@ test('[A] home connections wait on a busy database', async () => {
     await setupHome(home);
     context = await openHomeDatabase(home);
     assert.ok(Number(context.db.prepare('PRAGMA busy_timeout').get().timeout) >= 5000, 'busy_timeout ≥ 5000 ms');
-    assert.equal(Math.max(...context.db.prepare('SELECT version FROM schema_migrations').all().map((row) => Number(row.version))), 11);
+    assert.equal(Math.max(...context.db.prepare('SELECT version FROM schema_migrations').all().map((row) => Number(row.version))), 12);
     // Another connection (the dashboard) holds the write lock for 300 ms; the worker must wait, not fail with SQLITE_BUSY.
     const script = `const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]);
       db.exec('BEGIN IMMEDIATE'); process.stdout.write('locked\\n'); setTimeout(() => { db.exec('COMMIT'); db.close(); }, 300);`;
@@ -379,7 +379,7 @@ test('[A] partition health distinguishes empty, partial, disabled, stale and err
   ] });
   const view = (name) => { const item = health(summary, `greenhouse:${name}`); return item && [item.status, item.alert]; };
   assert.deepEqual(view('alpha'), ['empty', 'zero']);
-  assert.deepEqual(view('beta'), ['partial', 'cap']);
+  assert.deepEqual(view('beta'), ['partial', 'incomplete']);
   assert.deepEqual(view('gamma'), ['disabled', 'disabled']);
   assert.deepEqual(view('delta'), ['stale', 'missing']);
   assert.deepEqual(view('eps'), ['error', 'error']);
@@ -443,7 +443,7 @@ test('[A] a capped partition stays partial even when another source also lists i
       { source: 'simplify', partition: 'simplify:1', rawCount: 1, records: [record({ source: 'simplify', sourceId: 's-801', partition: 'simplify:1', company: 'Bigco', url })] },
     ],
   }) });
-  assert.deepEqual([health(summary, 'workday:Bigco')?.status, health(summary, 'workday:Bigco')?.alert], ['partial', 'cap']);
+  assert.deepEqual([health(summary, 'workday:Bigco')?.status, health(summary, 'workday:Bigco')?.alert], ['partial', 'incomplete']);
   assert.equal(summary.status, 'partial');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM postings').get().n, 1);
 });

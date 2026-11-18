@@ -42,7 +42,8 @@ export function failedLists(db, { now = new Date().toISOString() } = {}) {
     AND NOT (${isBrowserRun}) AND EXISTS (SELECT 1 FROM run_sources s WHERE s.run_id=r.run_id AND s.source=?)
     ORDER BY r.started_at DESC LIMIT 1`).get(SOURCE);
   if (!scan) return { scanRunId: null, scanRunning: false, wholeScanFailed: false, lists: [] };
-  const failed = db.prepare("SELECT partition,status,detail FROM run_sources WHERE run_id=? AND source=? AND status IN ('error','partial') ORDER BY partition").all(scan.run_id, SOURCE);
+  // A list that was read in full but holds a quarantined row is not sent to the browser: the page cannot repair that row.
+  const failed = db.prepare("SELECT partition,status,detail FROM run_sources WHERE run_id=? AND source=? AND status IN ('error','partial') AND NOT (COALESCE(alert,'')='quarantined' OR (COALESCE(alert,'')='partial' AND quarantined>0 AND truncated=0)) ORDER BY partition").all(scan.run_id, SOURCE);
   const settled = new Set(db.prepare(`SELECT s.partition FROM run_sources s JOIN runs r ON r.run_id=s.run_id
     WHERE s.source=? AND json_valid(r.receipt_json) AND json_extract(r.receipt_json,'$.forScanRunId')=?`).all(SOURCE, scan.run_id).map((row) => row.partition));
   let reported = [];

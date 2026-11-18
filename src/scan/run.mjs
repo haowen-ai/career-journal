@@ -13,6 +13,7 @@ import { redact } from '../runtime/redact.mjs';
 import { assertScanOwner } from '../funnel/scan-lease.mjs';
 import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, relaxedSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
 import { previousLaneWeights } from './lane-weights.mjs';
+import { settleQuarantine } from '../funnel/quarantine.mjs';
 
 // All configured partitions are collected in order; each starts only before the deadline.
 // `onBatch(batch)` receives CareerOps entries the moment each one is fetched; they are then left out of
@@ -182,7 +183,6 @@ export async function runScan(options) {
       source.quarantined = (source.quarantined ?? 0) + total.quarantined;
       source.skippedKnown = (source.skippedKnown ?? 0) + total.skippedKnown;
       source.new = (source.new ?? 0) + total.new;
-      if (total.quarantined && source.status !== 'error') source.status = 'partial';
     }
     // Only a complete configuration inventory can retire a known CareerOps partition.
     // A response without it extends the saved inventory, even when only some entries report.
@@ -200,6 +200,7 @@ export async function runScan(options) {
     try {
       assertScanOwner(db, runId, owner);
       const finishedAt = timestamp();
+      settleQuarantine(db, { runId, now: finishedAt, sources: reported, ingested: ingestedLists });
       const sources = assessSourceHealth(db, { runId, now: finishedAt, manifest, reported });
       const expectedKeys = new Set(manifest.map((item) => `${item.source}\0${item.partition}`));
       // A CareerOps step that fails (timeout, abort) after some entries were already streamed and stored reports
@@ -209,10 +210,10 @@ export async function runScan(options) {
       const careerOpsStepFailed = reported.some((item) => item.source === 'careerops' && item.partition === 'all' && item.status === 'error')
         && reported.some((item) => item.source === 'careerops' && item.partition !== 'all');
       if (careerOpsStepFailed) expectedKeys.add('careerops\0all');
-      const alerts = sources.filter((item) => item.alert).map(({ source, partition, alert, failStreak }) => ({ source, partition, alert, ...(failStreak ? { failStreak } : {}) }));
+      const alerts = sources.filter((item) => item.alert).map(({ source, partition, alert, severity, failStreak }) => ({ source, partition, alert, severity, ...(failStreak ? { failStreak } : {}) }));
       const attempted = reported.filter((item) => ['ok', 'empty', 'partial', 'error'].includes(item.status));
       const status = attempted.length && attempted.every((item) => item.status === 'error') ? 'failed'
-        : sources.some((item) => item.alert && expectedKeys.has(`${item.source}\0${item.partition}`)) ? 'partial' : 'ok';
+        : sources.some((item) => item.severity === 'fail' && expectedKeys.has(`${item.source}\0${item.partition}`)) ? 'partial' : 'ok';
       // Lists read in full by this finished run are baselined; from the next run on they skip known listings.
       recordBaselines(db, { runId, now: finishedAt, startedAt: now, sources, ingested: ingestedLists, rulesHash, deferred: deferredLists });
       // Watermarks move to this run's start: rows posted while it ran are read again by the next one.
