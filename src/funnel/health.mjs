@@ -88,7 +88,7 @@ export function assessSourceHealth(db, { runId, now, manifest, reported, baselin
     let alertNights = 1;
     if (alert === 'quarantined') alertNights = openRows.length ? Math.max(...openRows.map((row) => nightsSince(row.first_seen_at, now))) : 1;
     else if (['drop', 'zero'].includes(alert)) alertNights = shrinkNights(history, item, tonight, baseline);
-    const siteConfirmed = alert === 'drop' && siteConfirmsDrop({ ...item, status, count });
+    const siteConfirmed = ['drop', 'zero'].includes(alert) && siteConfirmsDrop({ ...item, status, count });
     const severity = alertSeverity(alert, { nights: alertNights, siteConfirmed });
     const result = { ...item, status, count, rawCount: item.rawCount ?? count, baseline, alert, coldStart, failStreak, severity,
       ...(alert === 'quarantined' ? { quarantineNights: alertNights, quarantineOpen: openRows.length } : {}),

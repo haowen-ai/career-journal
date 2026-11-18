@@ -60,7 +60,7 @@ export function shrinkNights(history, item, tonight, baseline) {
 export function alertSeverity(alert, { nights = 1, siteConfirmed = false } = {}) {
   if (!alert) return null;
   if (INFO_ALERTS.has(alert)) return 'info';
-  if (alert === 'drop' && siteConfirmed) return 'warn';
+  if (SHRINK_ALERTS.has(alert) && siteConfirmed) return 'warn';
   if (STREAK_ALERTS.has(alert)) return nights >= STREAK_NIGHTS ? 'fail' : 'warn';
   return 'fail';
 }
@@ -164,7 +164,7 @@ export function listCoverage(db, { scanRunId, now = new Date().toISOString() }) 
     if (result && !result.failed) entry.browserCount = result.count;
     entry.nights = nights;
     let siteConfirmed = false;
-    if (alert === 'drop') {
+    if (SHRINK_ALERTS.has(alert)) {
       const source = parse(reported.get(scanRunId, row.source, row.partition)?.value);
       siteConfirmed = siteConfirmsDrop({ ...source, detail: row.detail, status: row.status, truncated: source.truncated || row.truncated, rawCount: row.raw_count, count: row.count });
       Object.assign(entry, { baseline: compared.baseline, siteConfirmed, ...(Number.isFinite(source.boardTotal) ? { boardTotal: source.boardTotal } : {}), wholeBoard: queryOf(row.detail).method === 'board' });
@@ -241,7 +241,7 @@ export function nightVerdict(db, { dailyRunId, now = new Date().toISOString(), r
         if (list.alert === 'quarantined') fail('quarantine_unrecovered', `${list.partition} 的隔离行连续 ${list.nights} 晚未恢复`);
         else if (SHRINK_ALERTS.has(list.alert)) fail('list_shrinking', `${list.partition} 条数连续 ${list.nights} 晚异常（${list.alert}）：今晚 ${list.count} 行${list.baseline != null ? `，基线 ${list.baseline}` : ''}${list.wholeBoard ? `，站点总数${list.boardTotal == null ? '没有记录' : ` ${list.boardTotal}`}` : ''}`);
         else fail('list_alert', `${list.partition} 告警 ${list.alert}`);
-      } else if (list.siteConfirmed) warnings.push({ code: 'list_site_shrank', text: `${list.partition} 整板读全 ${list.count} 行，与站点总数 ${list.boardTotal} 一致，基线 ${list.baseline}：站点岗位确实减少（第 ${list.nights} 晚）` });
+      } else if (list.siteConfirmed) warnings.push({ code: 'list_site_shrank', text: `${list.partition} 整板读全 ${list.count} 行，与站点总数 ${list.boardTotal} 一致，基线 ${list.baseline ?? '无'}：站点岗位确实减少（第 ${list.nights} 晚）` });
       else if (list.severity === 'warn') warnings.push({ code: `list_${list.alert}`, text: `${list.partition}：${list.alert}（第 ${list.nights} 晚）` });
     }
     const readByBrowser = byState('browser_read');

@@ -388,6 +388,26 @@ test('a complete whole-board drop matching the site total stays a reminder with 
   for (const number of ['10', '200', '第 3 晚']) assert.ok(reminder.text.includes(number), reminder.text);
 });
 
+test('a complete whole board that the site itself reports as empty stays a reminder on night 3', async () => {
+  const db = freshDb();
+  await run(db, [0, 1, 2, 3].map((day) => [day, { ...census(200), boardTotal: 200 }]));
+  const nights = await run(db, [4, 5, 6].map((day) => [day, { ...census(0), boardTotal: 0 }]));
+  assert.deepEqual([nights[2].alert, nights[2].severity, nights[2].alertNights], ['zero', 'warn', 3]);
+  const verdict = thirdNight(db);
+  assert.deepEqual([verdict.verdict, codes(verdict)], ['healthy', []]);
+  assert.ok(verdict.warnings.some((entry) => entry.code === 'list_site_shrank'));
+});
+
+for (const [name, tonight] of [['no site total', {}], ['a site total above zero', { boardTotal: 5 }]]) {
+  test(`an empty whole board with ${name} still fails on night 3`, async () => {
+    const db = freshDb();
+    await run(db, [0, 1, 2, 3].map((day) => [day, { ...census(200), boardTotal: 200 }]));
+    const nights = await run(db, [4, 5, 6].map((day) => [day, { ...census(0), ...tonight }]));
+    assert.deepEqual([nights[2].alert, nights[2].severity], ['zero', 'fail']);
+    assert.deepEqual(codes(thirdNight(db)), ['list_shrinking']);
+  });
+}
+
 for (const [name, tonight] of [['a site total that differs from the rows read', { boardTotal: 14 }], ['no site total', {}],
   ['a read that did not finish', { boardTotal: 10, collection: 'unverified' }]]) {
   test(`a whole-board drop with ${name} still fails on night 3`, async () => {
