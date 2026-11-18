@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import { companySizeGate } from './company-size.mjs';
 import { SEASON_TOKEN, termSegments, titleScreenDrop, YEAR_TOKEN } from '../funnel/classify.mjs';
 import { findQuote } from './clauses.mjs';
-import { deliver, deliveryPolicy, logReview, parseJson } from './deliver.mjs';
+import { deliver, deliveryPolicy, logReview, parseJson, restoredVerdict } from './deliver.mjs';
 import { dependencyHash } from './inputs.mjs';
 import { atomic, claimItem } from './lease.mjs';
 import { reviewOwnershipJoins, userDecisionSql } from './ownership.mjs';
@@ -21,6 +22,8 @@ import { currentLocations, locationGate, locationGateSettings } from './grouping
 //   term     (user, 2026-11-12) termLocationGate below: a title that states only a non-summer term of one configured
 //            window, and complete, specific US places all outside that window's states. -> term_or_area
 //            It also takes over held browser_review rows the worker's fetch-failure path produced (heldFromFetchFailure).
+//   size     (2026-11-18) applySizeGate below: the company is known to be small (company-size.json). -> company_small
+//            It also takes over held browser_review rows from a fetch failure: no browser read for a company already out.
 // A rule settlement carries flags [title_rule|location_rule|term_location_rule, automated] and evidence.ruleGate { rule, matchedText,
 // configHash }; it is never a same-title group source (G4). Its dep_hashes_json.ruleGate keeps the config hash, and
 // replanRuleSettled re-queues it when that configuration changes.
@@ -243,12 +246,51 @@ export function ruleGateVerdict(hit, configHash) {
 
 const SETTLED_KEY = { title_function: 'title', location_outside_area: 'location', term_location: 'term' };
 
+// The size gate in front of the fetch (2026-11-18). delivery only gates an eligible verdict, so a row of a company known
+// to be small was still fetched, judged or sent to the browser. System-owned work only: due reviews and held fetch-failure
+// browser reviews; never a user decision, an exploration sample or a row an explicit `review rejudge` sent to the model.
+// An unknown size settles nothing. The settlement is delivery's own company_small (evidence.gate, restorable by rejudge),
+// so no rule hash is involved: a corrected size comes back through rejudge like any size settlement.
+// The worker runs it at startup (through applyRuleGates) and again after the run's size decisions.
+export function applySizeGate(db, { now, inputs, owner = 'review-size-gate' }) {
+  const policy = deliveryPolicy(inputs);
+  const sizes = policy.companySizes;
+  const settled = { size: 0, sizeHeld: 0 };
+  if (!sizes || sizes.enabled === false) return settled;
+  const rows = db.prepare(`SELECT r.posting_id,r.state,r.decision,r.lane,r.flags_json,r.evidence_json,p.company FROM reviews r JOIN postings p ON p.id=r.posting_id
+    ${reviewOwnershipJoins} WHERE (r.state='due' OR ${HELD_FROM_FETCH_FAILURE_SQL}) AND p.merged_into IS NULL AND NOT ${userDecisionSql}`).all();
+  for (const row of rows) {
+    if (companySizeGate(row.company, sizes) !== 'small' || EXPLORATION_LANES.includes(row.lane)) continue;
+    const stored = parseJson(row.evidence_json);
+    if (stored.reopenAuthorization?.authorization === 'rejudge') continue;
+    const held = row.state === 'held';
+    const size = sizes.evidenceOf?.(row.company) ?? { size: 'small', source: 'list' };
+    atomic(db, () => {
+      const current = db.prepare('SELECT state,code FROM reviews WHERE posting_id=?').get(row.posting_id);
+      if (current?.state !== row.state || (held && current.code !== 'browser_review')) return;
+      const fence = claimItem(db, row.posting_id, { owner, now });
+      if (!fence) return;
+      // A lead re-queued for a refresh keeps its judged fields: delivery's own size gate turns it into company_small.
+      const verdict = row.decision === 'eligible' ? restoredVerdict(row, stored)
+        : { decision: 'not_eligible', code: 'company_small', evidence: [{ confirmed: true, code: 'company_small', company: row.company, size }],
+          location: null, question: null, holdFactIds: [], nextAction: null, flags: [AUTOMATED_FLAG] };
+      deliver(db, { postingId: row.posting_id, verdict, fence, now, policy });
+      const committed = db.prepare('SELECT state,code FROM reviews WHERE posting_id=?').get(row.posting_id);
+      if (committed.state !== 'done' || committed.code !== 'company_small') return;
+      logReview(db, row.posting_id, { now, stage: 'judge', kind: 'outcome', payload: { sizeGate: { company: row.company, ...size }, ...(held ? { takenOver: 'browser_review' } : {}) } });
+      settled.size += 1;
+      if (held) settled.sizeHeld += 1;
+    });
+  }
+  return settled;
+}
+
 // Settles due reviews by the title, location and term rules, and held fetch-failure browser reviews by the term rule.
-// Returns { title, location, term, termHeld } (termHeld: the part of term that was a held row).
+// Returns { title, location, term, termHeld, size, sizeHeld } (termHeld, sizeHeld: the part that was a held row).
 export function applyRuleGates(db, { now, inputs, owner = 'review-rule-gate' }) {
   const policy = deliveryPolicy(inputs);
   const hashes = ruleGateHashes(inputs);
-  const settled = { title: 0, location: 0, term: 0, termHeld: 0 };
+  const settled = { title: 0, location: 0, term: 0, termHeld: 0, ...applySizeGate(db, { now, inputs, owner }) };
   const termOn = termLocationGateSettings(inputs.policy).enabled;
   const rows = db.prepare(`SELECT r.posting_id,r.state,r.decision,r.lane,r.evidence_json,r.dep_hashes_json,p.company,p.title,p.canonical_url FROM reviews r JOIN postings p ON p.id=r.posting_id
     ${reviewOwnershipJoins} WHERE (r.state='due'${termOn ? ` OR ${HELD_FROM_FETCH_FAILURE_SQL}` : ''}) AND p.merged_into IS NULL AND NOT ${userDecisionSql}`).all();

@@ -31,9 +31,10 @@ export function companySizes({ large = [], small = [], decided = [], defenseExcl
   const key = (name) => companyKey(name, aliases);
   const explicit = new Map();
   const learned = new Map();
+  const entries = new Map();
   for (const name of large) explicit.set(key(name), 'large');
   for (const name of small) explicit.set(key(name), 'small');
-  for (const entry of decided) learned.set(key(entry.company), entry.size);
+  for (const entry of decided) { learned.set(key(entry.company), entry.size); entries.set(key(entry.company), entry); }
   return {
     enabled, aliases, defenseExcluded, decided: [...decided],
     key,
@@ -42,7 +43,18 @@ export function companySizes({ large = [], small = [], decided = [], defenseExcl
       const k = key(name);
       return explicit.get(k) ?? learned.get(k) ?? null;
     },
-    record(entry) { this.decided.push(entry); if (!explicit.has(key(entry.company))) learned.set(key(entry.company), entry.size); },
+    // Where a known size comes from, for the evidence of a settlement: the hand-kept lists or the stored decision.
+    evidenceOf(name) {
+      const size = this.sizeOf(name);
+      if (!size) return null;
+      if (explicit.has(key(name))) return { size, source: 'list' };
+      const { by = null, reason = null, probability = null, at = null, company = null } = entries.get(key(name)) ?? {};
+      return { size, source: 'decided', company, by, reason, probability, at };
+    },
+    record(entry) {
+      this.decided.push(entry);
+      if (!explicit.has(key(entry.company))) { learned.set(key(entry.company), entry.size); entries.set(key(entry.company), entry); }
+    },
     // What the scan's size gate depends on, for the scan rules hash (src/funnel/seen.mjs): the explicit lists, the
     // defense exclusions, and every company once decided small that is no longer small. A learned decision that
     // only fills an unknown size is left out: an unknown size is never a scan drop, so it never hid a listing.
