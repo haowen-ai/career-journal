@@ -86,6 +86,8 @@ export async function scanWithContext(context, profile, runtime = {}, { dryRun =
     careerOpsDependencies: runtime.careerOps ?? {},
     // config.json scan.incremental (default on): baselined lists skip the listings they already recorded.
     incremental: incrementalSettings(context.config),
+    // Read by the CareerOps worker (read-only) for its detail-request gate.
+    ...(context.config.data?.database ? { databasePath: path.resolve(context.root, context.config.data.database) } : {}),
     dryRun,
     now: runtime.now?.() ?? new Date().toISOString(),
   });

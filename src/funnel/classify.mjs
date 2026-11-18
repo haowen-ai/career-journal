@@ -209,6 +209,22 @@ export const CERTAIN_DROP_CODES = Object.freeze(['no_student_signal', 'company_e
 const locationText = (location) => typeof location === 'string' ? location
   : [location?.location, location?.name, location?.place, location?.city, location?.country].filter((part) => typeof part === 'string').join(', ');
 
+export const isStudentSearch = (profile) => ['internship', 'co-op'].includes(profile?.search?.jobType);
+
+// Does anything on the record say it is a student role? Title, categories, department, description, employment type or terms.
+export function hasStudentSignal(record) {
+  return [record.title, ...(record.categories ?? []), record.department].some((text) => STUDENT.test(text ?? ''))
+    || PROGRAM.test(record.description ?? '') || PROGRAM.test(record.employmentType ?? '')
+    || (record.terms ?? []).some((term) => TERM.test(term)) || titleSignal(record.title);
+}
+
+// The test behind the no_student_signal drop of classifyRole. It reads no location, so the answer does not depend on
+// whether a provider has resolved them: a record it holds for is dropped by classifyRole whatever its places are
+// (under no_student_signal, or under an earlier code such as outside_countries).
+export function lacksStudentSignal(record, policy = {}, profile) {
+  return isStudentSearch(profile) && !hasStudentSignal(record) && !engagementSignal(record, policy);
+}
+
 export function classifyRole(record, { policy = {}, profile, identity: { submitted = false, userDeclined = false } = {} } = {}) {
   const flags = [];
   let lane = 'new';
@@ -243,11 +259,9 @@ export function classifyRole(record, { policy = {}, profile, identity: { submitt
   if (titleDrop) return outcome('drop', titleDrop.code, titleDrop.evidence);
   if (record.listed === false) flags.push('listed_false');
   if (record.completeness?.locations !== 'complete') flags.push('partial_locations');
-  const signal = [record.title, ...(record.categories ?? []), record.department].some((text) => STUDENT.test(text ?? ''))
-    || PROGRAM.test(record.description ?? '') || PROGRAM.test(record.employmentType ?? '')
-    || (record.terms ?? []).some((term) => TERM.test(term)) || titleSignal(record.title);
+  const signal = hasStudentSignal(record);
   if (!signal) flags.push('generic_title');
-  const studentSearch = ['internship', 'co-op'].includes(profile?.search?.jobType);
+  const studentSearch = isStudentSearch(profile);
   const engagement = studentSearch && !signal && engagementSignal(record, policy);
   if (engagement) flags.push('engagement_signal');
   let drop = null;

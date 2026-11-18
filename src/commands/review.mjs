@@ -209,7 +209,13 @@ export async function reviewCommand(parsed, io, runtime = {}) {
           if (!match) throw new Error(`Invalid stage: ${value}`);
           return { name: match[1], status: match[2], ...(match[3] ? { runId: match[3] } : {}) };
         });
-        const receipt = await finalizeDailyReceipt(context.db, context.root, { dailyId: required(options['run-id'], '--run-id'), stages, now, timezone: context.config.timezone });
+        const timings = {};
+        for (const value of options.timing === undefined ? [] : [options.timing].flat()) {
+          const match = /^([^=]+)=(\d+)$/.exec(value);
+          if (!match) throw new Error(`Invalid timing: ${value}`);
+          timings[match[1]] = Number(match[2]);
+        }
+        const receipt = await finalizeDailyReceipt(context.db, context.root, { dailyId: required(options['run-id'], '--run-id'), stages, now, timezone: context.config.timezone, timings });
         emit(receipt); return reviewExitCode(receipt);
       }
       case 'add': {

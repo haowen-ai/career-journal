@@ -53,6 +53,7 @@ export function parseCareerOpsRaw(result) {
     status: 'partial', count: roles.filter((r) => r.partition === role.partition).length, rawCount: roles.filter((r) => r.partition === role.partition).length,
     truncated: false, detail: 'legacy display-line bridge; missing partition health' });
   return { roles, sources, ...(Array.isArray(result?.configuredPartitions) ? { configuredPartitions: result.configuredPartitions } : {}),
+    ...(result?.providerStats && typeof result.providerStats === 'object' ? { providerStats: result.providerStats } : {}),
     ...(spooled ? { spoolFiles: partitions.map((part) => part.spoolFile ?? null) } : {}),
     status: sources.every((p) => p.status === 'error') ? 'failed' : sources.some((p) => p.status !== 'ok') ? 'partial' : 'ok' };
 }
@@ -99,9 +100,10 @@ function spooledBatch(directory, source, spoolFile) {
 // then skip detail requests for those listings (the rows themselves are still listed and delivered). `watermarks`
 // ({ partition: ISO }) and `earlyStop` ({ providers, marginHours }) go in the same file: a listed provider may stop
 // paging a date-ordered list early (plan 2026-11-14 v3.1). `laneWeights` ({ entry name: ms }, the previous scan's fetch
-// times) lets the bridge start the slowest hosts first (plan v4). File: { known, watermarks, earlyStop, elapsed }.
+// times) lets the bridge start the slowest hosts first (plan v4). `detailScreen` ({ screen, database }, careerops-detail-gate.mjs)
+// lets Workday skip the detail request of rows the classifier drops anyway. File: { known, watermarks, earlyStop, elapsed, detailScreen }.
 export const KNOWN_LISTINGS_FILE = 'known-listings.json';
-export async function fetchCareerOpsRoles(enabled, careerOpsConfig, dependencies = {}, { onBatch, knownListings = null, watermarks = null, earlyStop = null, laneWeights = null } = {}) {
+export async function fetchCareerOpsRoles(enabled, careerOpsConfig, dependencies = {}, { onBatch, knownListings = null, watermarks = null, earlyStop = null, laneWeights = null, detailScreen = null } = {}) {
   const skipped = (detail) => ({ sources: [{ source: 'careerops', partition: 'all', status: 'skipped', count: 0, rawCount: 0, truncated: false, detail }], batches: [], roles: [] });
   if (!enabled) return skipped('not enabled in the profile');
   const health = await (dependencies.detect ?? detectCareerOpsScan)(careerOpsConfig ?? {});
@@ -131,11 +133,11 @@ export async function fetchCareerOpsRoles(enabled, careerOpsConfig, dependencies
     let knownListingsFile;
     const hasKnown = knownListings && Object.keys(knownListings).length;
     const hasWeights = laneWeights && Object.keys(laneWeights).length;
-    if (hasKnown || hasWeights) {
+    if (hasKnown || hasWeights || detailScreen) {
       knownListingsFile = path.join(spoolDir, KNOWN_LISTINGS_FILE);
       writeFileSync(knownListingsFile, JSON.stringify({
         known: hasKnown ? Object.fromEntries(Object.entries(knownListings).map(([partition, ids]) => [partition, [...ids]])) : {},
-        watermarks: watermarks ?? {}, ...(earlyStop ? { earlyStop } : {}), ...(hasWeights ? { elapsed: laneWeights } : {}) }));
+        watermarks: watermarks ?? {}, ...(earlyStop ? { earlyStop } : {}), ...(hasWeights ? { elapsed: laneWeights } : {}), ...(detailScreen ? { detailScreen } : {}) }));
     }
     const parsed = parseCareerOpsRaw(await (dependencies.run ?? runCareerOpsScan)({ ...(careerOpsConfig ?? {}), scanSpoolDir: spoolDir, ...(knownListingsFile ? { knownListingsFile } : {}) }, { ...dependencies, ...live }));
     if (parsed.spoolFiles) {

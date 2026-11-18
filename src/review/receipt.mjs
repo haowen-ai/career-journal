@@ -49,7 +49,8 @@ export async function readCurrentReceipt(home, { date, runId } = {}) {
   if (date && receipt.run_date !== date) return { state: 'stale', receipt };
   return { state: receipt.status === 'running' || !receipt.finished ? 'running' : 'finished', receipt };
 }
-export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, timezone }) {
+// `timings` ({ stage: ms }, measured by the nightly wrapper) and the scan stage's own throughput block form `throughput`.
+export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, timezone, timings = {} }) {
   if (!timezone) throw new Error('Daily finalization requires a timezone');
   const stageRows = stages.map((stage) => {
     const row = stage.runId && db.prepare('SELECT * FROM runs WHERE run_id=?').get(stage.runId);
@@ -58,9 +59,11 @@ export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, tim
   });
   const code = worstExit(stages.map((stage) => reviewExitCode({ status: stage.status })));
   const status = ({ 0: 'ok', 1: 'failed', 2: 'partial', 75: 'busy' })[code];
+  const scanThroughput = stageRows.find((stage) => stage.name === 'scan')?.receipt?.throughput;
+  const throughput = { stageMs: timings, ...(scanThroughput ? { scan: scanThroughput } : {}) };
   const daily = { schema: 1, kind: 'daily', run_id: dailyId, run_date: localDate(now, timezone), parent_run_id: null,
     started: stages.map((s) => s.runId && db.prepare('SELECT started_at FROM runs WHERE run_id=?').get(s.runId)?.started_at).filter(Boolean).sort()[0] ?? now,
-    finished: now, status, worstExit: code, stages: stageRows,
+    finished: now, status, worstExit: code, stages: stageRows, throughput,
     warnings: stageRows.flatMap((s) => s.receipt?.warnings ?? []), errors: stageRows.flatMap((s) => s.receipt?.errors ?? []) };
   atomic(db, () => {
     db.prepare(`INSERT INTO runs(run_id,kind,owner,started_at,heartbeat_at,finished_at,status,receipt_json)

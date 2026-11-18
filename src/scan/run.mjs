@@ -13,6 +13,7 @@ import { redact } from '../runtime/redact.mjs';
 import { assertScanOwner } from '../funnel/scan-lease.mjs';
 import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, relaxedSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
 import { previousLaneWeights } from './lane-weights.mjs';
+import { detailScreenInput } from '../integrations/careerops-detail-gate.mjs';
 
 // All configured partitions are collected in order; each starts only before the deadline.
 // `onBatch(batch)` receives CareerOps entries the moment each one is fetched; they are then left out of
@@ -20,7 +21,8 @@ import { previousLaneWeights } from './lane-weights.mjs';
 // `knownListings` ({ partition: Set(listing ids) } of baselined CareerOps lists, or null) lets a provider skip the
 // detail requests of listings the journal already has (plan 2026-11-14 v2 step 2).
 // `watermarks` ({ partition: ISO } of baselined lists) and `earlyStop` (config) let Oracle Cloud / Taleo / Apple stop early.
-export async function collectRoles(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs, deadlineAt, clock = Date.now, onBatch, knownListings = null, watermarks = null, earlyStop = null, laneWeights = null } = {}) {
+// `detailScreen` lets Workday skip the detail request of rows the classifier drops anyway (careerops-detail-gate.mjs).
+export async function collectRoles(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs, deadlineAt, clock = Date.now, onBatch, knownListings = null, watermarks = null, earlyStop = null, laneWeights = null, detailScreen = null } = {}) {
   const parts = [];
   const beforeDeadline = () => !deadlineAt || clock() < Date.parse(deadlineAt);
   const options = (defaultTimeoutMs = 30_000) => ({ timeoutMs: deadlineAt ? Math.max(1, Math.min(timeoutMs ?? defaultTimeoutMs, Date.parse(deadlineAt) - clock())) : timeoutMs });
@@ -39,7 +41,7 @@ export async function collectRoles(profile, { fetchImpl, careerOpsConfig, career
   if (beforeDeadline()) {
     const config = { ...careerOpsConfig };
     if (deadlineAt) config.scanTimeoutMs = Math.max(1, Math.min(config.scanTimeoutMs ?? Infinity, Date.parse(deadlineAt) - clock()));
-    parts.push(await fetchCareerOpsRoles(profile.sources.careerOps, config, careerOpsDependencies, { onBatch, knownListings, watermarks, earlyStop, laneWeights }));
+    parts.push(await fetchCareerOpsRoles(profile.sources.careerOps, config, careerOpsDependencies, { onBatch, knownListings, watermarks, earlyStop, laneWeights, detailScreen }));
   }
   const settings = profile.sources.simplify;
   const urls = simplifyUrls(settings);
@@ -54,11 +56,12 @@ export async function collectRoles(profile, { fetchImpl, careerOpsConfig, career
     parts.push(part);
   }
   const config = parts.find((part) => Array.isArray(part.configuredPartitions));
+  const providerStats = parts.find((part) => part.providerStats)?.providerStats;
   // A spooled CareerOps scan keeps its rows on disk until each batch is ingested; dispose() removes them.
   const disposers = parts.map((part) => part.dispose).filter((dispose) => typeof dispose === 'function');
   return { sources: parts.flatMap((part) => part.sources), batches: parts.flatMap((part) => part.batches),
     ...(disposers.length ? { dispose: () => { for (const dispose of disposers) dispose(); } } : {}),
-    ...(config ? { careerOpsPartitions: config.configuredPartitions } : {}) };
+    ...(config ? { careerOpsPartitions: config.configuredPartitions } : {}), ...(providerStats ? { providerStats } : {}) };
 }
 
 function startRun(db, runId, parentRunId, owner, now) {
@@ -76,7 +79,7 @@ function startRun(db, runId, parentRunId, owner, now) {
 
 export async function runScan(options) {
   const { db, profile, runId = `scan-${randomUUID()}`, parentRunId, now = new Date().toISOString(), deadlineAt,
-    policy = {}, collect, fetchImpl = globalThis.fetch, careerOpsConfig, careerOpsDependencies, dryRun = false, incremental = { enabled: false } } = options;
+    policy = {}, collect, fetchImpl = globalThis.fetch, careerOpsConfig, careerOpsDependencies, dryRun = false, incremental = { enabled: false }, databasePath = null } = options;
   if (deadlineAt && !Number.isFinite(Date.parse(deadlineAt))) throw new Error('deadlineAt must be an ISO datetime');
   if (dryRun) {
     const temporary = await mkdtemp(path.join(os.tmpdir(), 'cj-scan-preview-'));
@@ -164,8 +167,12 @@ export async function runScan(options) {
     const watermarks = baselines.size ? watermarksOf(db, 'careerops', baselines, { rulesHash }) : null;
     // Read before this run's own receipt exists: the previous finished scan's fetch time per entry (plan v4).
     const laneWeights = previousLaneWeights(db);
+    // Plan 2026-11-18 item 7: the worker reads the database itself (read-only) to keep the detail request of any row tied to a stored posting.
+    const screen = databasePath ? detailScreenInput(policy, profile) : null;
+    const collectStarted = performance.now();
     collected = await (collect ?? collectRoles)(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs: options.timeoutMs, deadlineAt, clock, onBatch,
-      knownListings, watermarks, earlyStop: incremental?.earlyStop ?? null, laneWeights });
+      knownListings, watermarks, earlyStop: incremental?.earlyStop ?? null, laneWeights, detailScreen: screen ? { screen, database: databasePath } : null });
+    const collectMs = Math.round(performance.now() - collectStarted);
     if (heartbeatError) throw heartbeatError;
     assertScanOwner(db, runId, owner);
     // Batches the collector returned (boards, Simplify, a CareerOps scan that did not stream) are written now.
@@ -217,7 +224,10 @@ export async function runScan(options) {
       recordBaselines(db, { runId, now: finishedAt, startedAt: now, sources, ingested: ingestedLists, rulesHash, deferred: deferredLists });
       // Watermarks move to this run's start: rows posted while it ran are read again by the next one.
       advanceWatermarks(db, { runId, startedAt: now, sources, ingested: ingestedLists });
-      const summary = { runId, status, dryRun: false, sources, alerts, counts, ingest, ...(warnings.length ? { warnings } : {}) };
+      // Plan 2026-11-18 item 8. collectMs includes the ingest of entries stored while others were still being fetched.
+      const throughput = { collectMs, ingestMs: Math.round(ingest.reduce((sum, item) => sum + (item.elapsedMs ?? 0), 0)), totalMs: Date.now() - started,
+        ...(collected.providerStats ? { providers: collected.providerStats } : {}) };
+      const summary = { runId, status, dryRun: false, sources, alerts, counts, ingest, throughput, ...(warnings.length ? { warnings } : {}) };
       db.prepare("UPDATE runs SET status=?,heartbeat_at=?,finished_at=?,receipt_json=? WHERE run_id=? AND owner=? AND status='running'").run(status, finishedAt, finishedAt, redact(JSON.stringify(summary)), runId, owner);
       db.exec('COMMIT');
       return summary;

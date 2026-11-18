@@ -113,10 +113,19 @@ export async function detectCareerOpsScan(config = {}) {
 // The built-in bridge with a spool folder also prints one `{"event":"partition","partition":{...}}` line per
 // finished entry before the result line; `dependencies.onPartition(partition)` is called for each of them
 // while the scan runs. If it throws, the scan is stopped and its error is the scan's error.
+// careerOps.workdayRpm: requests a minute for all Workday tenants together, or "off". Unset: CareerOps's own default.
+// The scan worker is a new process every run and reads it once, so a changed value applies from the next run.
+export function workdayRpmEnv(value) {
+  if (value === undefined || value === null) return null;
+  if (value === 'off' || (typeof value === 'number' && Number.isFinite(value) && value > 0)) return String(value);
+  throw new Error('careerOps.workdayRpm must be a positive number or "off"');
+}
+
 export async function runCareerOpsScan(config = {}, dependencies = {}) {
   // Shared-infrastructure limits (plan v6): a malformed value is a configuration error, never silently ignored.
   const families = config.scanFamilies ?? null;
   if (families !== null) parseScanFamilies(families);
+  const workdayRpm = workdayRpmEnv(config.workdayRpm);
   const health = await detectCareerOpsScan(config);
   if (!health.ok) throw new Error(health.detail);
   const execute = dependencies.execute ?? executeProcess;
@@ -140,7 +149,8 @@ export async function runCareerOpsScan(config = {}, dependencies = {}) {
       maxBytes: MAX_RAW_SCAN_BYTES,
       // The built-in bridge writes each entry's roles into the spool folder (so its output stays small)
       // and reads this many hosts at once. Other bridges ignore both.
-      ...(config.scanSpoolDir || config.scanConcurrency || config.knownListingsFile || families ? { env: { ...process.env,
+      ...(config.scanSpoolDir || config.scanConcurrency || config.knownListingsFile || families || workdayRpm ? { env: { ...process.env,
+        ...(workdayRpm ? { CAREER_OPS_WORKDAY_RPM: workdayRpm } : {}),
         ...(families ? { CAREER_JOURNAL_SCAN_FAMILIES: JSON.stringify(families) } : {}),
         ...(config.scanSpoolDir ? { CAREER_JOURNAL_SCAN_SPOOL: String(config.scanSpoolDir) } : {}),
         ...(config.scanConcurrency ? { CAREER_JOURNAL_SCAN_CONCURRENCY: String(config.scanConcurrency) } : {}),
