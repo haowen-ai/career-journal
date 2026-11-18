@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 // Replays the night verdict (src/funnel/coverage.mjs) over stored receipts, read-only (plan 2026-11-18).
 //   node scripts/replay-night-health.mjs --db <career-journal.db> [--nights 14] [--out <file.md>] [--must-fail <date,date>]
 // --must-fail exits 1 when one of those nights comes out anything but unhealthy.
@@ -38,7 +40,7 @@ export function renderReplay(results, { mustFail = [] } = {}) {
   }
   return `${lines.join('\n')}\n`;
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const { values } = parseArgs({ options: { db: { type: 'string' }, nights: { type: 'string', default: '14' }, out: { type: 'string' }, 'must-fail': { type: 'string', default: '' } } });
   if (!values.db) throw new Error('--db is required');
   const db = openReadOnlyDatabase(values.db);
