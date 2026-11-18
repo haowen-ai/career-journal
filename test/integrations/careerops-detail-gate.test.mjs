@@ -158,3 +158,44 @@ test('the screen does not touch the rules hash', () => {
   detailScreenInput(policy, profile);
   assert.equal(scanRulesHash({ policy, profile }), before);
 });
+
+// Coordinator check 2026-11-18: a known id arrives without detail. Its stored signature, with or without places, must keep
+// it skipped; nothing may turn into a changed row on the first run after deploy or flip between nights.
+test('stored signatures stay stable: known ids without detail are skipped, with or without stored places', (t) => {
+  const dir = home(t);
+  const db = database(path.join(dir, 'j.db')); t.after(() => db.close());
+  const rulesHash = scanRulesHash({ policy, profile });
+  let night = 0;
+  const ingest = (rows, skip = true) => {
+    night += 1;
+    const now = `2026-11-${String(night).padStart(2, '0')}T03:00:00.000Z`;
+    db.prepare("INSERT INTO runs (run_id,kind,owner,started_at,heartbeat_at,status) VALUES (?,'scan','t',?,?,'running')").run(`r${night}`, now, now);
+    return ingestBatch(db, { runId: `r${night}`, source: 'careerops', partition: 'workday:Acme', records: parseCareerOpsRoles({ roles: rows }), now, policy, profile,
+      context: createIngestContext(db, { policy }), seen: { skip, rulesHash } });
+  };
+  const signature = (id) => db.prepare('SELECT signature s,rules_hash h FROM seen_ids WHERE listing_id=?').get(url(id));
+  const legacy = { ...row(1, 'Plant Manager'), location: 'Austin, TX' }; // stored by the old code, after a detail request
+  const gated = row(2, 'Payroll Specialist'); // stored by the new code, detail skipped
+  ingest([legacy, gated], false);
+  const before = [signature(1).s, signature(2).s];
+  assert.notEqual(before[0].split(':')[1], '');
+  assert.equal(before[1].split(':')[1], '');
+
+  // First runs after deploy: both arrive as listed, without detail.
+  for (let i = 0; i < 2; i += 1) {
+    const result = ingest([row(1, 'Plant Manager'), gated]);
+    assert.equal(result.skippedKnown, 2);
+    assert.equal(result.deferredChanged, 0);
+    assert.equal(result.new + result.stored + result.countedOnly, 0);
+    assert.deepEqual([signature(1).s, signature(2).s], before);
+    assert.equal(signature(1).h, rulesHash);
+  }
+  // A list row that really changes to one named place is read again once, then is stable.
+  const moved = { ...gated, location: 'Chicago, IL' };
+  assert.equal(ingest([row(1, 'Plant Manager'), moved]).deferredChanged, 1);
+  assert.equal(signature(2).h, null);
+  assert.equal(ingest([row(1, 'Plant Manager'), moved]).countedOnly, 1);
+  const settled = ingest([row(1, 'Plant Manager'), moved]);
+  assert.equal(settled.skippedKnown, 2);
+  assert.equal(settled.deferredChanged, 0);
+});
