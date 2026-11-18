@@ -25,6 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nativeListingId } from '../scan/listing-key.mjs';
 import { createFamilyLimiter, familyOf, familyOfRequest, parseScanFamilies } from './scan-families.mjs';
+import { createDetailGate } from './careerops-detail-gate.mjs';
 
 export const WIDE_TITLE_FILTER = Object.freeze([
   'word:intern', 'word:interns', 'stem:internship', 'co-op', 'word:coop', 'stem:apprentice',
@@ -38,11 +39,12 @@ const IDENTITY_FIELDS = new Set(['id', 'sourceId', 'source', 'company', 'company
   'applyUrl', 'hostedUrl', 'jobUrl', 'location', 'locations', 'requisitionId', 'jobReqId', 'partition', 'listingId', 'externalId']);
 
 // What CAREER JOURNAL knows about each baselined list (src/scan/sources/careerops.mjs writes it):
-// { known: { partition: [ids] }, watermarks: { partition: ISO }, earlyStop: { providers, marginHours }, elapsed: { name: ms } }.
-// Returns { known: Map(partition → Set), watermarks: Map(partition → ms), earlyStop, laneWeights: Map(entry name → ms) }.
+// { known: { partition: [ids] }, watermarks: { partition: ISO }, earlyStop: { providers, marginHours }, elapsed: { name: ms },
+// detailScreen: { screen, database } (careerops-detail-gate.mjs) }.
+// Returns { known: Map(partition → Set), watermarks: Map(partition → ms), earlyStop, laneWeights: Map(entry name → ms), detailScreen }.
 // No file, nothing known.
 export function readIncrementalInput(file) {
-  const empty = { known: new Map(), watermarks: new Map(), earlyStop: null, laneWeights: new Map() };
+  const empty = { known: new Map(), watermarks: new Map(), earlyStop: null, laneWeights: new Map(), detailScreen: null };
   if (!file) return empty;
   const parsed = JSON.parse(readFileSync(file, 'utf8')) ?? {};
   const known = new Map(Object.entries(parsed.known ?? {}).map(([partition, ids]) => [partition, new Set(Array.isArray(ids) ? ids.map(String) : [])]));
@@ -50,7 +52,7 @@ export function readIncrementalInput(file) {
   const early = parsed.earlyStop;
   const earlyStop = early && Array.isArray(early.providers) && Number.isFinite(early.marginHours) ? { providers: early.providers.map(String), marginHours: early.marginHours } : null;
   const laneWeights = new Map(Object.entries(parsed.elapsed ?? {}).filter(([, ms]) => Number.isFinite(ms) && ms >= 0));
-  return { known, watermarks, earlyStop, laneWeights };
+  return { known, watermarks, earlyStop, laneWeights, detailScreen: parsed.detailScreen ?? null };
 }
 
 // The bound below which a fully known, date-ordered page may end the read of this list, or null.
@@ -289,9 +291,15 @@ export function searchMeta(search) {
 // lane runs at most `lanes` lanes at once and sends at most `requestBudgets[window]` requests in every window (src/integrations/scan-families.mjs).
 // Limits only delay: every lane still runs, and every failure is still reported. Each partition then also reports its
 // `family`, `startedMs` (since the scan began) and `rateWaitMs`. Without `families` nothing changes.
+// `detailWanted(row)` (careerops-detail-gate.mjs, plan 2026-11-18 item 7): Workday spends a detail request on a placeholder
+// row only when this says yes. Every row is still delivered. It reaches Workday alone: other providers use ctx.titleWanted
+// to choose which rows to return. A provider that passes no row gets yes.
+// An entry with `browser_read: planned` (portals.yml) is read by the nightly browser step only: no request is sent and its
+// partition is an error with `plannedBrowserRead: true`, so `scan failed-lists` still hands it to that step.
+// The returned `providerStats` holds each provider's `requestStats()` (Workday: requests, 429s, detail requests).
 export async function collectCareerOpsRaw({ portals, providers, resolveProvider, makeHttpCtx, sleep = defaultSleep, retryDelaysMs = RETRY_DELAYS_MS,
   concurrency = 1, spoolDir, onPartition, knownListings = new Map(), watermarks = new Map(), earlyStop = null, laneWeights = new Map(),
-  families = null, now = Date.now, delay = defaultSleep }) {
+  families = null, now = Date.now, delay = defaultSleep, detailWanted = null }) {
   // `enabled: false` turns an entry off (CareerOps's own scan skips it too); it then leaves the
   // configured inventory, so its partition is retired instead of failing every night.
   const entries = [...(portals.tracked_companies ?? []), ...(portals.job_boards ?? [])].filter((entry) => entry?.enabled !== false);
@@ -333,6 +341,7 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
       if (!provider?.fetch) throw new Error('No provider for configured entry');
       partition = `${provider.id ?? resolved.id ?? resolved.providerId ?? 'unknown'}:${entry.name ?? entry.board ?? entry.url ?? ''}`;
       const request = withKeywordDefaults(entry, portals, provider.id ?? resolved.id ?? resolved.providerId ?? null);
+      if (entry.browser_read === 'planned') throw Object.assign(new Error('planned browser read: this list is not fetched by script'), { plannedBrowserRead: true });
       const known = knownListings.get(partition);
       let jobs;
       for (;;) {
@@ -346,6 +355,7 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
           if (known?.size) ctx.isKnownListing = (job) => known.has(nativeListingId(job));
           const bound = earlyStopBound(provider.id ?? resolved.id ?? null, partition, { known: knownListings, watermarks, earlyStop });
           if (bound != null) ctx.earlyStopBeforeMs = bound;
+          if (detailWanted && provider.id === 'workday') ctx.titleWanted = (title, job) => !job || detailWanted({ ...job, company: job.company ?? entry.name, partition });
           jobs = await provider.fetch(request, ctx);
           break;
         } catch (error) {
@@ -394,6 +404,7 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
     } catch (error) {
       // The company and its careers page travel with a failed list, for the browser read that follows it.
       partitions[index] = { partition, status: 'error', count: 0, rawCount: 0, error: error.message, truncated: scope.capDetected, capDetected: scope.capDetected, attempts, elapsedMs: elapsed(),
+        ...(error.plannedBrowserRead ? { plannedBrowserRead: true } : {}),
         ...(entry.name ? { company: String(entry.name) } : {}), ...(entryUrl(entry) ? { careersUrl: entryUrl(entry) } : {}), ...familyMeta() };
     } finally { configuredPartitions[index] = partition; }
     onPartition?.(partitions[index]);
@@ -452,7 +463,18 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
       }));
     }
   } finally { console.error = originalError; }
-  return { roles: spoolDir ? [] : rolesByEntry.flat(), partitions, configuredPartitions, ...(spoolDir ? { spooled: true } : {}) };
+  const providerStats = requestStatsOf(providers);
+  return { roles: spoolDir ? [] : rolesByEntry.flat(), partitions, configuredPartitions, ...(spoolDir ? { spooled: true } : {}), ...(providerStats ? { providerStats } : {}) };
+}
+
+// Counters only: a provider whose counters cannot be read changes nothing about the scan.
+function requestStatsOf(providers) {
+  const stats = {};
+  for (const provider of providers instanceof Map ? providers.values() : Object.values(providers ?? {})) {
+    if (typeof provider?.requestStats !== 'function') continue;
+    try { stats[provider.id] = provider.requestStats(); } catch { /* no counters for this provider */ }
+  }
+  return Object.keys(stats).length ? stats : null;
 }
 
 // Every ctx request method of one entry takes a slot of its family's budget in every window first (plan v6 r3/r5/r6).
@@ -529,12 +551,16 @@ async function rawWorker(root) {
   const spoolDir = process.env.CAREER_JOURNAL_SCAN_SPOOL || undefined;
   // careerOps.scanFamilies, checked by CAREER JOURNAL before the scan starts and checked again here.
   const families = process.env.CAREER_JOURNAL_SCAN_FAMILIES ? parseScanFamilies(JSON.parse(process.env.CAREER_JOURNAL_SCAN_FAMILIES)) : null;
-  return collectCareerOpsRaw({ portals, providers, resolveProvider: registry.resolveProvider, makeHttpCtx: http.makeHttpCtx,
-    concurrency: positive(process.env.CAREER_JOURNAL_SCAN_CONCURRENCY) ?? DEFAULT_SCAN_CONCURRENCY, spoolDir, families,
-    ...(({ known, watermarks, earlyStop, laneWeights }) => ({ knownListings: known, watermarks, earlyStop, laneWeights }))(readIncrementalInput(process.env.CAREER_JOURNAL_KNOWN_LISTINGS)),
-    // A spooled entry is announced as soon as its file is written: one complete JSON line per entry, before
-    // the result line that main() prints last. The roles stay in the file, so each line is small.
-    ...(spoolDir ? { onPartition: (partition) => process.stdout.write(`${JSON.stringify({ event: PARTITION_EVENT, partition })}\n`) } : {}) });
+  const { known, watermarks, earlyStop, laneWeights, detailScreen } = readIncrementalInput(process.env.CAREER_JOURNAL_KNOWN_LISTINGS);
+  const detailGate = detailScreen ? createDetailGate(detailScreen) : null;
+  try {
+    return await collectCareerOpsRaw({ portals, providers, resolveProvider: registry.resolveProvider, makeHttpCtx: http.makeHttpCtx,
+      concurrency: positive(process.env.CAREER_JOURNAL_SCAN_CONCURRENCY) ?? DEFAULT_SCAN_CONCURRENCY, spoolDir, families,
+      knownListings: known, watermarks, earlyStop, laneWeights, ...(detailGate ? { detailWanted: detailGate.wanted } : {}),
+      // A spooled entry is announced as soon as its file is written: one complete JSON line per entry, before
+      // the result line that main() prints last. The roles stay in the file, so each line is small.
+      ...(spoolDir ? { onPartition: (partition) => process.stdout.write(`${JSON.stringify({ event: PARTITION_EVENT, partition })}\n`) } : {}) });
+  } finally { detailGate?.close(); }
 }
 
 async function readStdin() {
