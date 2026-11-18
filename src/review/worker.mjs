@@ -562,7 +562,7 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
       db.prepare("UPDATE postings SET availability='open',updated_at=? WHERE id=?").run(now, id);
       const identity = identityOptionsOf(deliveryPolicy(current));
       const reconciliation = reconcileAliases(db, id, aliasesFor({ company: posting.company, url: result.finalUrl ?? url, requisitionId: result.requisitionId }, identity), { now, fence, ...identity });
-      if (reconciliation.action !== 'added') { markSeen(row); return; }
+      if (reconciliation.action !== 'added' || reconciliation.settled) { markSeen(row); return; }
       const hash = dependencyHash({ text: result.text, title: result.title, requisitionId: result.requisitionId, locations: result.locations, jsonLd: result.jsonLd });
       db.prepare(`INSERT INTO snapshots(id,posting_id,content_hash,fetched_at,final_url,http_status,method,identity_ok,fields_json,sections_json,text)
         VALUES (?,?,?,?,?,?,?,1,?,?,?)`).run(randomUUID(), id, hash, now, result.finalUrl ?? url, result.httpStatus ?? 200, result.method ?? 'html', JSON.stringify({ ...result, text: undefined }), JSON.stringify(segmentSections(result.text)), result.text);

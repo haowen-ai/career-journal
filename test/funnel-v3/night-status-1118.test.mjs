@@ -15,6 +15,7 @@ import { searchMeta } from '../../src/integrations/careerops-scan-bridge.mjs';
 import { openQuarantine } from '../../src/funnel/quarantine.mjs';
 import { finalizeDailyReceipt, refreshDailyCoverage } from '../../src/review/receipt.mjs';
 import { runReview } from '../../src/review/worker.mjs';
+import { aliasesFor } from '../../src/funnel/identity.mjs';
 import { StaleLeaseError, assertFence } from '../../src/review/lease.mjs';
 import { renderReplay, replay, selectNights } from '../../scripts/replay-night-health.mjs';
 
@@ -264,6 +265,28 @@ test('one posting whose lease goes stale is skipped; the rest of the run still f
   assert.ok(receipt.warnings.some((warning) => warning.includes('p-stale')));
   assert.equal(db.prepare("SELECT state FROM reviews WHERE posting_id='p-ok'").get().state, 'done');
   assert.equal(db.prepare("SELECT status FROM runs WHERE run_id='review-stale'").get().status, receipt.status);
+});
+
+test('a posting found to duplicate a role the user declined is settled by its fetch, not left leased', async () => {
+  const db = freshDb();
+  const link = 'https://job-boards.greenhouse.io/examplecorp/jobs/777';
+  const addApp = db.prepare(`INSERT INTO applications (id, company, role, status, skip_owner, created_at, updated_at) VALUES (?, 'Example Corp', 'Intern', ?, ?, ?, ?)`);
+  addApp.run('app-declined', 'withdrawn', 'user', T0, T0);
+  addApp.run('app-lead', 'lead', null, T0, T0);
+  insertPosting(db, { id: 'p-declined', url: `${link}?old=1`, company: 'Example Corp', title: snapshotTitle(SNAPSHOTS.eligible) });
+  insertPosting(db, { id: 'p-lead', url: link, company: 'Example Corp', title: snapshotTitle(SNAPSHOTS.eligible) });
+  db.prepare("UPDATE postings SET application_id='app-declined' WHERE id='p-declined'").run();
+  db.prepare("UPDATE postings SET application_id='app-lead' WHERE id='p-lead'").run();
+  db.prepare('DELETE FROM posting_aliases WHERE posting_id=?').run('p-lead');
+  for (const item of aliasesFor({ company: 'Example Corp', url: link })) {
+    db.prepare('INSERT OR REPLACE INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(item.alias, 'p-declined', item.kind, T0);
+  }
+  insertReview(db, { postingId: 'p-lead', stage: 'fetch', lane: 'new' });
+  const receipt = await runReview({ db, runId: 'review-dup', owner: 'worker-a', now: T0, budget: 50, deadlineMs: 600_000, attemptDir: null, sleep: async () => {},
+    fetcher: fakeFetcher({ [link]: page(link, SNAPSHOTS.eligible) }), judges: judges(), inputs: () => reviewInputs({ policy: REVIEW_POLICY }), hooks: {} });
+  assert.equal(receipt.counts.stale_leases ?? 0, 0);
+  const row = db.prepare("SELECT state,decision,code,lease_owner FROM reviews WHERE posting_id='p-lead'").get();
+  assert.deepEqual({ ...row }, { state: 'done', decision: 'reused', code: 'user_declined', lease_owner: null });
 });
 
 test('the replay takes the first evening run of each date and reports a night that should have failed', async () => {

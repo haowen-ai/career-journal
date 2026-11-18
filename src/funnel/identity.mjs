@@ -248,6 +248,7 @@ function resolveApplicationDuplicates(db, postings, now, identity) {
       }
     }
   }
+  return code;
 }
 
 export function reconcileAliases(db, postingId, aliases, { now, fence, classification, companyAliases, jobIdFormats, candidates, linkSiblings = true } = {}) {
@@ -277,8 +278,9 @@ export function reconcileAliases(db, postingId, aliases, { now, fence, classific
     const target = targets[0];
     if (currentPosting.application_id && target.application_id && currentPosting.application_id !== target.application_id) {
       for (const a of aliases) if (!owned(db, a.alias)) db.prepare('INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
-      resolveApplicationDuplicates(db, [target, currentPosting], now, { companyAliases, jobIdFormats });
-      return { action: 'added', postingId };
+      // `settled`: the duplicate rule closed this posting's review (and its lease) just now.
+      const settled = Boolean(resolveApplicationDuplicates(db, [target, currentPosting], now, { companyAliases, jobIdFormats }));
+      return { action: 'added', postingId, settled };
     }
     const app = decisiveApplication(db, target.application_id, currentPosting.application_id);
     if (app && app.id !== target.application_id) {
