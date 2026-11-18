@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectCareerOpsRaw } from '../../src/integrations/careerops-scan-bridge.mjs';
+import { parseScanFamilies } from '../../src/integrations/scan-families.mjs';
 import { runCareerOpsScan, workdayRpmEnv } from '../../src/integrations/careerops.mjs';
 import { fetchCareerOpsRoles, parseCareerOpsRaw } from '../../src/scan/sources/careerops.mjs';
 import { openDatabase, migrate } from '../../src/storage/database.mjs';
@@ -106,4 +107,25 @@ test('the scan receipt and the daily receipt carry times and request counts', as
   assert.deepEqual(daily.throughput.scan.providers, stats);
   const old = await finalizeDailyReceipt(db, home, { dailyId: 'daily-2', now: '2026-11-18T04:00:00.000Z', timezone: 'UTC', stages: [{ name: 'mail', status: 'ok' }] });
   assert.deepEqual(old.throughput, { stageMs: {} }, 'a wrapper that sends no timings still finalizes');
+});
+
+test('the proposed careerOps.scanFamilies caps Workday at 4 lanes and leaves the other lanes free', async () => {
+  const families = parseScanFamilies({ lanes: { workday: 4 } });
+  const running = { workday: 0, other: 0 };
+  const peak = { workday: 0, other: 0 };
+  const fetchAs = (kind) => async () => {
+    running[kind] += 1;
+    peak[kind] = Math.max(peak[kind], running[kind]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    running[kind] -= 1;
+    return [];
+  };
+  const providers = { workday: { id: 'workday', fetch: fetchAs('workday') }, other: { id: 'other', fetch: fetchAs('other') } };
+  const entries = Array.from({ length: 10 }, (_, i) => [{ name: `W${i}`, provider: 'workday', careers_url: `https://w${i}.wd5.myworkdayjobs.com/x` },
+    { name: `O${i}`, provider: 'other', careers_url: `https://o${i}.example.test/x` }]).flat();
+  const result = await collectCareerOpsRaw({ portals: { tracked_companies: entries }, providers, families, concurrency: 12,
+    resolveProvider: async (entry) => ({ provider: providers[entry.provider] }), makeHttpCtx: async () => ({}) });
+  assert.equal(result.partitions.filter((part) => part.status === 'ok').length, 20);
+  assert.equal(peak.workday, 4);
+  assert.ok(peak.other >= 8, `other providers kept their lanes (peak ${peak.other})`);
 });

@@ -86,6 +86,11 @@ test('[I] a daily sequence with a failure injected after each stage finalizes th
       assert.equal(current.receipt.kind, 'daily');
     };
     await finalize(d, [`scan=ok:${d}:scan`, `review=failed:${d}:review`, `prune=ok:${d}:prune`], { exit: 1, status: 'failed' });
+    // Plan 2026-11-18 item 8: the wrapper's stage times reach the daily receipt; a malformed one is refused.
+    const timed = await cli(['review', 'daily-finalize', '--run-id', `${d}-timed`, '--stage', 'mail=ok', '--timing', 'mail=12', '--timing', 'report=3', '--json']);
+    assert.equal(timed.code, 0, timed.io.stderr);
+    assert.deepEqual(JSON.parse(timed.io.stdout).throughput.stageMs, { mail: 12, report: 3 });
+    assert.notEqual((await cli(['review', 'daily-finalize', '--run-id', `${d}-timed`, '--stage', 'mail=ok', '--timing', 'mail=soon', '--json'])).code, 0);
 
     const cases = [
       ['2131', { scan: 'ok', review: 'ok', prune: 'ok' }, { exit: 0, status: 'ok' }],
