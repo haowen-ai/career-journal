@@ -10,6 +10,7 @@ const BASELINE_STATUSES = new Set(['ok', 'empty', 'partial']);
 
 import { createHash } from 'node:crypto';
 import { DEFAULT_INCREMENTAL } from '../config/defaults.mjs';
+import { listsWithOpenQuarantine } from './quarantine.mjs';
 
 // ---- Rule refresh and listing signatures (plan 2026-11-17, docs/dev/incremental-rule-refresh.md) ----
 // Bump when classify/ingest code changes what a row becomes: every known listing is then classified once again.
@@ -143,8 +144,10 @@ export function recordBaselines(db, { runId, now, startedAt = null, sources, ing
 export function watermarksOf(db, source, baselines, { rulesHash } = {}) {
   const current = rulesHash === undefined ? null
     : new Set(db.prepare('SELECT partition FROM seen_baselines WHERE source=? AND rules_hash=?').all(source, rulesHash).map((row) => row.partition));
+  // A list with an open quarantined row is read to its end, so the row is met again (plan 2026-11-18).
+  const quarantined = listsWithOpenQuarantine(db);
   const rows = db.prepare('SELECT partition,completed_at FROM list_watermarks WHERE source=?').all(source)
-    .filter((row) => baselines.has(keyOf(source, row.partition)) && (!current || current.has(row.partition)));
+    .filter((row) => baselines.has(keyOf(source, row.partition)) && (!current || current.has(row.partition)) && !quarantined.has(keyOf(source, row.partition)));
   return rows.length ? Object.fromEntries(rows.map((row) => [row.partition, row.completed_at])) : null;
 }
 
@@ -156,7 +159,9 @@ export function advanceWatermarks(db, { runId, startedAt, sources, ingested }) {
   const write = db.prepare(`INSERT INTO list_watermarks (source,partition,completed_at,run_id) VALUES (?,?,?,?)
     ON CONFLICT(source,partition) DO UPDATE SET completed_at=excluded.completed_at,run_id=excluded.run_id`);
   let advanced = 0;
+  const quarantined = listsWithOpenQuarantine(db);
   for (const item of sources) {
+    if (quarantined.has(keyOf(item.source, item.partition))) continue;
     if (!WATERMARK_COLLECTIONS.has(item.collection) || item.truncated || item.capDetected || !['ok', 'empty'].includes(item.status)) continue;
     if (!ingested.has(keyOf(item.source, item.partition)) && Number(item.rawCount ?? item.count ?? 0) > 0) continue;
     write.run(item.source, item.partition, startedAt, runId);
