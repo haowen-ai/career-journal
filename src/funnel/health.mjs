@@ -2,7 +2,7 @@ import { COLD_START } from './contract.mjs';
 import { fetchAtsBoard } from '../scan/sources/ats-boards.mjs';
 import { simplifyUrls } from '../scan/sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
-import { alertSeverity, isPlannedBrowser, nightOf, nightsSince, queryBaseline, shrinkNights } from './coverage.mjs';
+import { alertSeverity, isPlannedBrowser, nightOf, nightsSince, queryBaseline, shrinkNights, siteConfirmsDrop } from './coverage.mjs';
 import { openQuarantine } from './quarantine.mjs';
 
 const keyOf = (item) => `${item.source}\0${item.partition}`;
@@ -88,10 +88,11 @@ export function assessSourceHealth(db, { runId, now, manifest, reported, baselin
     let alertNights = 1;
     if (alert === 'quarantined') alertNights = openRows.length ? Math.max(...openRows.map((row) => nightsSince(row.first_seen_at, now))) : 1;
     else if (['drop', 'zero'].includes(alert)) alertNights = shrinkNights(history, item, tonight, baseline);
-    const severity = alertSeverity(alert, { nights: alertNights });
+    const siteConfirmed = alert === 'drop' && siteConfirmsDrop({ ...item, status, count });
+    const severity = alertSeverity(alert, { nights: alertNights, siteConfirmed });
     const result = { ...item, status, count, rawCount: item.rawCount ?? count, baseline, alert, coldStart, failStreak, severity,
       ...(alert === 'quarantined' ? { quarantineNights: alertNights, quarantineOpen: openRows.length } : {}),
-      ...(['drop', 'zero'].includes(alert) ? { alertNights } : {}) };
+      ...(['drop', 'zero'].includes(alert) ? { alertNights, siteConfirmed } : {}) };
     if (result.detail) result.detail = redact(result.detail);
     db.prepare(`INSERT INTO run_sources (run_id,source,partition,status,count,errors,truncated,expected,detail,baseline,alert,raw_count,quarantined,collection_mode)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,source,partition) DO UPDATE SET status=excluded.status,count=excluded.count,

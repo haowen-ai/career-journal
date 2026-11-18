@@ -93,3 +93,9 @@ test('a keyword search that never found a student role on this board is empty, n
     } finally { db.close(); }
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+test('a whole-board read passes on the site total its provider reports, and invents none', async () => {
+  const provider = { id: 'workday', fetch: async (entry) => { const jobs = [job(1)]; if (entry.name === 'Known') jobs.boardTotal = 1; return jobs; } };
+  const result = await collectCareerOpsRaw({ portals: { tracked_companies: [{ name: 'Known' }, { name: 'Unknown' }] }, providers: { workday: provider }, resolveProvider: async () => ({ provider, id: 'workday' }), makeHttpCtx: async () => ({}), sleep: async () => {} });
+  assert.deepEqual(result.partitions.map((part) => part.boardTotal ?? null), [1, null]);
+});

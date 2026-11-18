@@ -404,6 +404,8 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
         ...(capDetected && ceiling != null && jobs.length >= ceiling ? { ceiling } : {}), ...(spoolFile ? { spoolFile } : {}),
         // Source health keeps keyword counts and whole-board counts apart by this detail prefix.
         ...(search ? searchMeta(search, request) : {}),
+        // A provider that knows how many jobs a whole board has reports it; health uses it to tell a shrinking site from a lost read.
+        ...(!search && Number.isFinite(jobs.boardTotal) ? { boardTotal: jobs.boardTotal } : {}),
         ...(collection ? { collection, collectionMode: collection === 'early_stopped' ? 'early_stopped' : 'full' } : {}), ...familyMeta() };
     } catch (error) {
       // The company and its careers page travel with a failed list, for the browser read that follows it.

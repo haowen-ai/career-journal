@@ -34,6 +34,14 @@ export function sameQuery(a, b) {
   const [left, right] = [queryOf(a.detail), queryOf(b.detail)];
   return left.method === right.method && left.definition === right.definition && (!left.hash || !right.hash || left.hash === right.hash);
 }
+// A whole-board read that finished and holds exactly as many rows as the site says it has: fewer rows means the site
+// really has fewer postings. A missing total proves nothing. A keyword or facet count is never checked against the
+// board total, which measures something else.
+export function siteConfirmsDrop(item) {
+  return queryOf(item.detail).method === 'board' && ['ok', 'empty'].includes(item.status) && !item.truncated && !item.capDetected
+    && (item.collection == null || item.collection === 'complete') && Number.isFinite(item.boardTotal)
+    && item.boardTotal === Number(item.rawCount ?? item.count);
+}
 // Fully read censuses of the same query within the baseline window, ascending, and their median.
 export function queryBaseline(history, item, now, days = BASELINE_DAYS) {
   const counts = history.filter((row) => ['ok', 'empty'].includes(row.status) && sameQuery(row, item) && (row.collection_mode ?? 'full') === 'full'
@@ -48,9 +56,11 @@ export function shrinkNights(history, item, tonight, baseline) {
 }
 
 // A warning that has lasted STREAK_NIGHTS is a problem; an alert nobody classified is a problem from the start.
-export function alertSeverity(alert, { nights = 1 } = {}) {
+// `siteConfirmed`: the drop is the site's own (siteConfirmsDrop), so it stays a reminder however long it lasts.
+export function alertSeverity(alert, { nights = 1, siteConfirmed = false } = {}) {
   if (!alert) return null;
   if (INFO_ALERTS.has(alert)) return 'info';
+  if (alert === 'drop' && siteConfirmed) return 'warn';
   if (STREAK_ALERTS.has(alert)) return nights >= STREAK_NIGHTS ? 'fail' : 'warn';
   return 'fail';
 }
@@ -125,6 +135,9 @@ export function listCoverage(db, { scanRunId, now = new Date().toISOString() }) 
     WHERE s.source=? AND s.partition=? AND r.kind='scan' AND r.started_at<? AND COALESCE(s.detail,'') NOT LIKE ? ORDER BY r.started_at DESC`);
   const quarantineTable = hasTable(db, 'quarantined_listings');
   const openRows = quarantineTable ? db.prepare('SELECT MIN(first_seen_at) first_seen,COUNT(*) n FROM quarantined_listings WHERE source=? AND partition=? AND resolved_at IS NULL') : null;
+  // Site total and read status live only in the scan receipt's source entries; an older receipt simply has none.
+  const reported = db.prepare(`SELECT s.value FROM runs r, json_each(r.receipt_json,'$.sources') s
+    WHERE r.run_id=? AND json_valid(r.receipt_json) AND json_extract(s.value,'$.source')=? AND json_extract(s.value,'$.partition')=?`);
   const lists = rows.map((row) => {
     let alert = alertOf(row);
     const earlier = SHRINK_ALERTS.has(alert) ? historyOf.all(row.source, row.partition, scan.started_at, `${BROWSER_DETAIL}%`) : null;
@@ -150,7 +163,13 @@ export function listCoverage(db, { scanRunId, now = new Date().toISOString() }) 
     } else if (state !== 'complete' && row.detail) entry.reason = row.detail;
     if (result && !result.failed) entry.browserCount = result.count;
     entry.nights = nights;
-    entry.severity = ['browser_read', 'external_down'].includes(state) ? null : alertSeverity(alert, { nights });
+    let siteConfirmed = false;
+    if (alert === 'drop') {
+      const source = parse(reported.get(scanRunId, row.source, row.partition)?.value);
+      siteConfirmed = siteConfirmsDrop({ ...source, detail: row.detail, status: row.status, truncated: source.truncated || row.truncated, rawCount: row.raw_count, count: row.count });
+      Object.assign(entry, { baseline: compared.baseline, siteConfirmed, ...(Number.isFinite(source.boardTotal) ? { boardTotal: source.boardTotal } : {}), wholeBoard: queryOf(row.detail).method === 'board' });
+    }
+    entry.severity = ['browser_read', 'external_down'].includes(state) ? null : alertSeverity(alert, { nights, siteConfirmed });
     return entry;
   });
   return { scanRunId, found: true, scanStatus: scan.status, counts, lists };
@@ -220,9 +239,10 @@ export function nightVerdict(db, { dailyRunId, now = new Date().toISOString(), r
     for (const list of byState('complete')) {
       if (list.severity === 'fail') {
         if (list.alert === 'quarantined') fail('quarantine_unrecovered', `${list.partition} 的隔离行连续 ${list.nights} 晚未恢复`);
-        else if (SHRINK_ALERTS.has(list.alert)) fail('list_shrinking', `${list.partition} 条数连续 ${list.nights} 晚异常（${list.alert}）`);
+        else if (SHRINK_ALERTS.has(list.alert)) fail('list_shrinking', `${list.partition} 条数连续 ${list.nights} 晚异常（${list.alert}）：今晚 ${list.count} 行${list.baseline != null ? `，基线 ${list.baseline}` : ''}${list.wholeBoard ? `，站点总数${list.boardTotal == null ? '没有记录' : ` ${list.boardTotal}`}` : ''}`);
         else fail('list_alert', `${list.partition} 告警 ${list.alert}`);
-      } else if (list.severity === 'warn') warnings.push({ code: `list_${list.alert}`, text: `${list.partition}：${list.alert}（第 ${list.nights} 晚）` });
+      } else if (list.siteConfirmed) warnings.push({ code: 'list_site_shrank', text: `${list.partition} 整板读全 ${list.count} 行，与站点总数 ${list.boardTotal} 一致，基线 ${list.baseline}：站点岗位确实减少（第 ${list.nights} 晚）` });
+      else if (list.severity === 'warn') warnings.push({ code: `list_${list.alert}`, text: `${list.partition}：${list.alert}（第 ${list.nights} 晚）` });
     }
     const readByBrowser = byState('browser_read');
     if (readByBrowser.length) passes.push({ code: 'browser_read', text: `浏览器已补读 ${readByBrowser.length} 个列表` });
