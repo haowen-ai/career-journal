@@ -16,6 +16,7 @@
 
 import { executeCareerOpsProcess, installCareerOpsShutdown, MAX_RAW_SCAN_BYTES, parseResultLine, partitionEvent, PARTITION_EVENT, splitLines } from './careerops-process.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -261,7 +262,7 @@ export function withKeywordDefaults(entry = {}, portals = {}, providerId = null)
 
 // How a big board was read, for the receipt and for source health: the site's own facet (field and
 // values) or a keyword search (terms). Both carry the "keyword search" detail prefix that health uses.
-export function searchMeta(search) {
+export function searchMeta(search, entry = {}) {
   const boardTotal = Number.isFinite(search.boardTotal) ? search.boardTotal : null;
   const board = boardTotal ?? 'unknown';
   if (search.mode === 'facet' && search.facet && typeof search.facet === 'object') {
@@ -270,7 +271,10 @@ export function searchMeta(search) {
       detail: `keyword search (facet ${search.facet.name ?? '?'} = ${values.join(' | ') || '?'}, board ${board})` };
   }
   const terms = positive(search.terms) ?? 0;
-  return { mode: 'keywords', boardTotal, keywordTerms: terms, detail: `keyword search (${terms} terms, board ${board})` };
+  // The hash tells two term lists of the same length apart, so health starts a new baseline when the terms change.
+  const words = Array.isArray(entry?.keywords) ? [...new Set(entry.keywords.map((word) => String(word).trim().toLowerCase()))].sort() : [];
+  const hash = words.length ? ` ${createHash('sha256').update(JSON.stringify(words)).digest('hex').slice(0, 8)}` : '';
+  return { mode: 'keywords', boardTotal, keywordTerms: terms, detail: `keyword search (${terms} terms${hash}, board ${board})` };
 }
 
 // Fetches every enabled entry. `concurrency` hosts are read at the same time (default: one, in
@@ -399,7 +403,7 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
         ...(truncated && entry.name ? { company: String(entry.name) } : {}), ...(truncated && entryUrl(entry) ? { careersUrl: entryUrl(entry) } : {}),
         ...(capDetected && ceiling != null && jobs.length >= ceiling ? { ceiling } : {}), ...(spoolFile ? { spoolFile } : {}),
         // Source health keeps keyword counts and whole-board counts apart by this detail prefix.
-        ...(search ? searchMeta(search) : {}),
+        ...(search ? searchMeta(search, request) : {}),
         ...(collection ? { collection, collectionMode: collection === 'early_stopped' ? 'early_stopped' : 'full' } : {}), ...familyMeta() };
     } catch (error) {
       // The company and its careers page travel with a failed list, for the browser read that follows it.

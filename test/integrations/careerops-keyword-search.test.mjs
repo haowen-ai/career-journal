@@ -38,11 +38,11 @@ test('the provider receives the keyword request; a keyword result is reported as
     [['Big', ['intern', 'co-op'], 400, ['intern', 'co-op']], ['Capped', ['intern', 'co-op'], 400, ['intern', 'co-op']], ['Tagged', ['intern', 'co-op'], 400, ['intern', 'co-op']], ['Small', null, null, null]]);
   const [big, capped, tagged, small] = result.partitions;
   assert.deepEqual([tagged.mode, tagged.facetName, tagged.facetValues, tagged.boardTotal, tagged.detail], ['facet', 'tags1', ['Internship', 'Co-op'], 11843, 'keyword search (facet tags1 = Internship | Co-op, board 11843)']);
-  assert.deepEqual([big.status, big.count, big.mode, big.boardTotal, big.keywordTerms, big.detail], ['ok', 2, 'keywords', 7513, 2, 'keyword search (2 terms, board 7513)']);
-  assert.deepEqual([capped.status, capped.truncated, capped.detail], ['partial', true, 'keyword search (2 terms, board unknown)']);
+  assert.deepEqual([big.status, big.count, big.mode, big.boardTotal, big.keywordTerms, big.detail], ['ok', 2, 'keywords', 7513, 2, 'keyword search (2 terms 17a9d11a, board 7513)']);
+  assert.deepEqual([capped.status, capped.truncated, capped.detail], ['partial', true, 'keyword search (2 terms 17a9d11a, board unknown)']);
   assert.deepEqual([small.status, small.count, small.mode ?? null, small.ceiling], ['partial', 1000, null, 1000], 'a whole-board read at the provider ceiling is still reported capped');
   const sources = parseCareerOpsRaw({ ok: true, ...result }).sources;
-  assert.equal(sources[0].detail, 'keyword search (2 terms, board 7513)');
+  assert.equal(sources[0].detail, 'keyword search (2 terms 17a9d11a, board 7513)');
   assert.equal(sources[0].mode, 'keywords');
 });
 

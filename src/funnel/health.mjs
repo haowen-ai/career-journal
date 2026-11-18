@@ -2,7 +2,7 @@ import { COLD_START } from './contract.mjs';
 import { fetchAtsBoard } from '../scan/sources/ats-boards.mjs';
 import { simplifyUrls } from '../scan/sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
-import { alertSeverity, consecutiveNights, isPlannedBrowser, nightOf, nightsSince } from './coverage.mjs';
+import { alertSeverity, isPlannedBrowser, nightOf, nightsSince, queryBaseline, shrinkNights } from './coverage.mjs';
 import { openQuarantine } from './quarantine.mjs';
 
 const keyOf = (item) => `${item.source}\0${item.partition}`;
@@ -44,13 +44,11 @@ export function assessSourceHealth(db, { runId, now, manifest, reported, baselin
     const registry = db.prepare('SELECT first_expected FROM expected_partitions WHERE source=? AND partition=?').get(item.source, item.partition);
     const attempts = history.filter((row) => attempted(row.status)).length + Number(attempted(item.status));
     const coldStart = isExpected && attempts < COLD_START.censuses && Date.parse(now) - Date.parse(registry.first_expected) < COLD_START.days * 86_400_000;
-    // A keyword search of a big board (detail "keyword search …") counts student hits, a whole-board
-    // read counts every job: only censuses of the same kind form this one's baseline.
-    const sameKind = (row) => KEYWORD_SEARCH.test(row.detail ?? '') === KEYWORD_SEARCH.test(item.detail ?? '');
+    // Only censuses of the same query form this one's baseline: a whole-board read, a site facet and a keyword search
+    // count different things, and changing the facet or the terms starts a new baseline.
     // An early-stopped read (plan 2026-11-14 v3.1) counts only the newest rows: it never feeds the baseline.
-    const counts = history.filter((row) => ['ok', 'empty'].includes(row.status) && sameKind(row) && (row.collection_mode ?? 'full') === 'full' && Date.parse(row.started_at) >= Date.parse(now) - baselineDays * 86_400_000).map((row) => row.count).sort((a, b) => a - b);
+    const { counts, baseline } = queryBaseline(history, item, now, baselineDays);
     const earlyStopped = item.collectionMode === 'early_stopped';
-    const baseline = counts.length ? Math.round((counts[Math.floor((counts.length - 1) / 2)] + counts[Math.ceil((counts.length - 1) / 2)]) / 2) : null;
     let status = item.status;
     let alert = item.alert ?? null;
     const count = item.count ?? 0;
@@ -89,7 +87,7 @@ export function assessSourceHealth(db, { runId, now, manifest, reported, baselin
     const tonight = nightOf({ run_id: runId, started_at: now });
     let alertNights = 1;
     if (alert === 'quarantined') alertNights = openRows.length ? Math.max(...openRows.map((row) => nightsSince(row.first_seen_at, now))) : 1;
-    else if (['drop', 'zero'].includes(alert)) alertNights = consecutiveNights(history, tonight, (row) => ['drop', 'zero'].includes(row.alert));
+    else if (['drop', 'zero'].includes(alert)) alertNights = shrinkNights(history, item, tonight, baseline);
     const severity = alertSeverity(alert, { nights: alertNights });
     const result = { ...item, status, count, rawCount: item.rawCount ?? count, baseline, alert, coldStart, failStreak, severity,
       ...(alert === 'quarantined' ? { quarantineNights: alertNights, quarantineOpen: openRows.length } : {}),

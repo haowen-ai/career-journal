@@ -10,7 +10,8 @@ import { record, SCREENING_POLICY, REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, sn
 import { runScan } from '../../src/scan/run.mjs';
 import { failedLists, attachBrowserList, markListUnreadable } from '../../src/scan/browser-list.mjs';
 import { watermarksOf, baselinedLists } from '../../src/funnel/seen.mjs';
-import { listCoverage, nightVerdict, alertSeverity, nightsSince } from '../../src/funnel/coverage.mjs';
+import { listCoverage, nightVerdict, alertSeverity, nightsSince, sameQuery } from '../../src/funnel/coverage.mjs';
+import { searchMeta } from '../../src/integrations/careerops-scan-bridge.mjs';
 import { openQuarantine } from '../../src/funnel/quarantine.mjs';
 import { finalizeDailyReceipt, refreshDailyCoverage } from '../../src/review/receipt.mjs';
 import { runReview } from '../../src/review/worker.mjs';
@@ -276,4 +277,96 @@ test('the replay takes the first evening run of each date and reports a night th
   assert.deepEqual(results.map((night) => night.verdict), ['unhealthy', 'healthy']);
   assert.match(renderReplay(results, { mustFail: ['2026-11-10'] }), /全部仍不健康/);
   assert.match(renderReplay(results, { mustFail: ['2026-11-11'] }), /未通过（2026-11-11）/);
+});
+
+// ---- Codex review of the integrated branch: backfill review runs and query-aware drop streaks ----
+const backfill = (db, id, day, { parent = 'daily-2026-11-10-2100', status = 'partial', receipt = {} } = {}) => db.prepare(`INSERT INTO runs (run_id,kind,parent_run_id,owner,started_at,heartbeat_at,finished_at,status,receipt_json)
+  VALUES (?,'review',?,'t',?,?,?,?,?)`).run(id, parent, at(day), at(day), at(day), status, JSON.stringify({ kind: 'review', status, stop_reason: null, breaches: [], breach_rule: 'due_only', system_failures: [], ...receipt }));
+async function cleanNight(db) {
+  await scan(db, 0, [{ partition: LIST, records: [good('a')] }]);
+  return daily(db, 0, cleanStages(0));
+}
+
+test('the last backfill review of the night is part of the verdict', async () => {
+  const db = freshDb();
+  const id = await cleanNight(db);
+  backfill(db, 'review-back-1', 0.2, { receipt: { stop_reason: 'adapter_failure' } });
+  for (const live of [false, true]) assert.deepEqual(codes(nightVerdict(db, { dailyRunId: id, now: at(1), live })), ['review_backfill_stop'], `live=${live}`);
+  const active = nightVerdict(db, { dailyRunId: id, now: at(1), live: true, reviewActive: true });
+  assert.deepEqual([active.verdict, active.pending.map((entry) => entry.code)], ['in_progress', ['review_backfill_stop']], 'the running session can still retry it');
+  backfill(db, 'review-back-2', 0.3, { status: 'ok' });
+  const healed = nightVerdict(db, { dailyRunId: id, now: at(1), live: true });
+  assert.equal(healed.verdict, 'healthy');
+  assert.ok(healed.warnings.some((entry) => entry.code === 'review_backfill_earlier'));
+  backfill(db, 'review-back-3', 0.4, { status: 'failed' });
+  assert.deepEqual(codes(nightVerdict(db, { dailyRunId: id, now: at(1) })), ['review_backfill_failed']);
+});
+
+test('a backfill run that forgot its daily id still counts in the live check, after the daily only', async () => {
+  const db = freshDb();
+  const id = await cleanNight(db);
+  backfill(db, 'review-before', -1, { parent: null, status: 'failed' });
+  assert.equal(nightVerdict(db, { dailyRunId: id, now: at(1), live: true }).verdict, 'healthy');
+  backfill(db, 'review-loose', 0.2, { parent: null, receipt: { stop_reason: 'adapter_failure' } });
+  assert.deepEqual(codes(nightVerdict(db, { dailyRunId: id, now: at(1), live: true })), ['review_backfill_stop']);
+  assert.equal(nightVerdict(db, { dailyRunId: id, now: at(1) }).verdict, 'healthy', 'a replay uses recorded links only');
+});
+
+test('the live check reads failed rows from the queue, not from the old receipt', async () => {
+  const db = freshDb();
+  const id = await cleanNight(db);
+  insertPosting(db, { id: 'p-late' }); insertReview(db, { postingId: 'p-late', stage: 'judge', state: 'failed' });
+  insertPosting(db, { id: 'p-mine' }); insertReview(db, { postingId: 'p-mine', stage: 'judge', state: 'failed', holdOwner: 'user' });
+  const verdict = nightVerdict(db, { dailyRunId: id, now: at(1), live: true });
+  assert.deepEqual(codes(verdict), ['review_system_failure']);
+  assert.match(verdict.failures[0].text, /^1 条/);
+  assert.equal(nightVerdict(db, { dailyRunId: id, now: at(1) }).verdict, 'healthy', 'a replay cannot know today\'s queue');
+  db.prepare("UPDATE reviews SET state='done' WHERE posting_id='p-late'").run();
+  assert.equal(nightVerdict(db, { dailyRunId: id, now: at(1), live: true }).verdict, 'healthy');
+});
+
+const census = (count, detail) => ({ partition: 'workday:Co', count, rawCount: count, ...(detail ? { detail } : {}) });
+const KEYWORDS = (terms, hash = '') => `keyword search (${terms} terms${hash ? ` ${hash}` : ''}, board 700)`;
+const FACET = 'keyword search (facet workerSubType = Intern (Trainee), board 700)';
+const run = async (db, nights) => { const out = []; for (const [day, part] of nights) out.push(item(await scan(db, day, [part]), 'workday:Co')); return out; };
+
+test('a list whose query method changed starts a new baseline and inherits no drop (Comcast)', async () => {
+  const db = freshDb();
+  await run(db, [0, 1, 2].map((day) => [day, census(219, KEYWORDS(6))]));
+  const nights = await run(db, [3, 4, 5].map((day) => [day, census(1, FACET)]));
+  assert.deepEqual(nights.map((list) => [list.alert, list.severity, list.baseline]), [[null, null, null], [null, null, 1], [null, null, 1]]);
+  assert.deepEqual(codes(nightVerdict(db, { dailyRunId: daily(db, 5, cleanStages(5)), now: at(6) })), []);
+});
+
+test('changed keywords reset the baseline, by term count or by term hash (Advance Auto Parts)', async () => {
+  const db = freshDb();
+  await run(db, [0, 1, 2].map((day) => [day, census(2750, KEYWORDS(6))]));
+  assert.equal((await run(db, [[3, census(300, KEYWORDS(4))]]))[0].alert, null);
+  const other = freshDb();
+  await run(other, [[0, census(300, KEYWORDS(4, 'aaaaaaaa'))]]);
+  const [changed] = await run(other, [[1, census(10, KEYWORDS(4, 'bbbbbbbb'))]]);
+  assert.deepEqual([changed.alert, changed.baseline], [null, null]);
+  assert.equal(sameQuery({ detail: KEYWORDS(4) }, { detail: KEYWORDS(4, 'aaaaaaaa') }), true, 'a row from before hashes existed matches its term count');
+  const one = searchMeta({ terms: 2, boardTotal: 9 }, { keywords: ['intern', 'co-op'] }).detail;
+  assert.equal(one, searchMeta({ terms: 2, boardTotal: 500 }, { keywords: ['co-op', 'intern'] }).detail.replace('board 500', 'board 9'));
+  assert.equal(sameQuery({ detail: one }, { detail: searchMeta({ terms: 2, boardTotal: 9 }, { keywords: ['intern', 'student'] }).detail }), false);
+});
+
+test('a real drop under an unchanged query still fails on its third night (Rio Tinto)', async () => {
+  const db = freshDb();
+  await run(db, [0, 1, 2, 3].map((day) => [day, census(200)]));
+  const nights = await run(db, [4, 5, 6].map((day) => [day, census(10)]));
+  assert.deepEqual(nights.map((list) => [list.alert, list.severity, list.alertNights]), [['drop', 'warn', 1], ['drop', 'warn', 2], ['drop', 'fail', 3]]);
+  assert.deepEqual(codes(nightVerdict(db, { dailyRunId: daily(db, 6, cleanStages(6)), now: at(7) })), ['list_shrinking']);
+});
+
+test('drop marks stored under the old comparison are neither believed nor inherited', async () => {
+  const db = freshDb();
+  await run(db, [0, 1, 2].map((day) => [day, census(219, KEYWORDS(6))]));
+  await run(db, [3, 4].map((day) => [day, census(1, FACET)]));
+  db.prepare("UPDATE run_sources SET alert='drop',baseline=219 WHERE partition='workday:Co' AND detail=?").run(FACET);
+  const stored = coverageOf(db, dailyScan(4), 'workday:Co');
+  assert.deepEqual([stored.alert, stored.severity], [null, null]);
+  const [tonight] = await run(db, [[5, census(0, FACET)]]);
+  assert.deepEqual([tonight.alert, tonight.severity, tonight.alertNights], ['zero', 'warn', 1]);
 });
