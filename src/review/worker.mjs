@@ -48,7 +48,7 @@ export const BROWSER_AT_ONCE = DEFAULT_BROWSER_AT_ONCE;
 // whole settled history. The SQL narrows the scan; autoReopenAllowed stays the single rule.
 // Expects reviews r and the ownership joins (applications a) in the enclosing query.
 // A sign-in-wall hold (`review hold`) waits for `review attach`; no automatic pass re-queues it.
-export const OPEN_REVIEW_SQL = "(r.state IN ('due','held','leased','failed') OR r.decision='eligible' AND a.status='lead') AND COALESCE(r.code,'')<>'external_signin_wall'";
+export const OPEN_REVIEW_SQL = "(r.state IN ('due','held','leased','failed') OR r.decision='eligible' AND a.status='lead') AND COALESCE(r.code,'') NOT IN ('external_signin_wall','external_page_unavailable')";
 const reopenable = (row) => autoReopenAllowed({ review: row, application: row.application_status == null ? null : { status: row.application_status } });
 const explorationLane = (row) => ['no_student_signal', 'out_of_direction'].includes(row.lane);
 const postingUrl = (posting) => /^https?:/.test(posting.canonical_url) ? posting.canonical_url : `https://${posting.canonical_url}`;

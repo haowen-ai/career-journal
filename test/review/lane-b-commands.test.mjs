@@ -160,6 +160,20 @@ test('[B12] review hold parks a sign-in wall as a system hold that no automatic 
   assert.deepEqual([reviewOf(db, 'p-wall').state, reviewOf(db, 'p-wall').code], ['held', 'external_signin_wall']);
 });
 
+test('[B12] review hold parks an unavailable page as an external hold that no automatic pass reopens', async () => {
+  const db = freshDb();
+  settled(db, 'p-gone', { state: 'held', decision: 'unclear', code: 'browser_review' });
+  withApp(db, 'p-gone', 'lead');
+  const result = holdReview(db, { postingId: 'p-gone', code: 'external_page_unavailable', reason: 'redirects to the careers home', now: at(1) });
+  assert.deepEqual(result, { postingId: 'p-gone', state: 'held', code: 'external_page_unavailable' });
+  assert.equal(reviewOf(db, 'p-gone').hold_owner, 'system');
+  assert.match(reviewOf(db, 'p-gone').evidence_json ?? '', /Page unavailable: redirects to the careers home/);
+  await runReview({ db, runId: 'r-gone', owner: 'w', now: at(2), budget: 5, deadlineMs: 600_000, attemptDir: null, sleep: async () => {}, fetcher: fakeFetcher({}),
+    judges: { primary: fakeJudge({ tier: 'primary' }), escalation: fakeJudge({ tier: 'escalation' }) },
+    inputs: () => reviewInputs({ rules: { screening: 'edited', fit: 'edited' } }), hooks: {} });
+  assert.deepEqual([reviewOf(db, 'p-gone').state, reviewOf(db, 'p-gone').code], ['held', 'external_page_unavailable']);
+});
+
 test('[B6][B12] the CLI: attach refuses a posting leased by a live run, hold and rejudge work, and list --held prints JSON', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'cj-lane-b-cli-'));
   try {

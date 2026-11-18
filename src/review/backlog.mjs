@@ -293,10 +293,12 @@ export function settleBacklog(db, { policy, profile, now, apply = false }) {
   return report;
 }
 
-// `review hold`: the nightly browser drain marks a page it cannot read without signing in. The review stays
+// `review hold`: the nightly browser drain marks a page it cannot read: one behind a sign-in, or a link that shows no
+// posting and whose posting a search of the employer's site did not find. The review stays
 // held (system-owned) with that code, its lead is hidden, no business decision is recorded, and no run
 // retries or judges it; `review attach` with the page text releases it like a browser_review hold.
-export const MANUAL_HOLD_CODES = Object.freeze(['external_signin_wall']);
+export const MANUAL_HOLD_CODES = Object.freeze(['external_signin_wall', 'external_page_unavailable']);
+const MANUAL_HOLD_QUESTION = Object.freeze({ external_signin_wall: 'Sign-in wall', external_page_unavailable: 'Page unavailable' });
 export function holdReview(db, { postingId, code, reason, now, policy = {} }) {
   if (!MANUAL_HOLD_CODES.includes(code)) throw new Error(`--code must be one of: ${MANUAL_HOLD_CODES.join(', ')}`);
   return atomic(db, () => {
@@ -306,7 +308,7 @@ export function holdReview(db, { postingId, code, reason, now, policy = {} }) {
     if (!['due', 'held', 'failed'].includes(row.state) && !(row.state === 'leased' && !(row.lease_until > now))) throw new Error(`Review is ${row.state}; only open reviews can be held`);
     const fence = claimItem(db, postingId, { owner: 'review-hold', now });
     if (!fence) return { postingId, status: 'busy' };
-    deliver(db, { postingId, fence, now, policy, verdict: { decision: 'unclear', code, question: `Sign-in wall: ${reason}`, nextAction: 'browser_review', holdFactIds: [] } });
+    deliver(db, { postingId, fence, now, policy, verdict: { decision: 'unclear', code, question: `${MANUAL_HOLD_QUESTION[code]}: ${reason}`, nextAction: 'browser_review', holdFactIds: [] } });
     db.prepare("UPDATE reviews SET hold_owner='system',last_error=? WHERE posting_id=? AND state='held'").run(code, postingId);
     logReview(db, postingId, { now, payload: { action: 'manual_hold', code, reason } });
     const held = db.prepare('SELECT state,code FROM reviews WHERE posting_id=?').get(postingId);
