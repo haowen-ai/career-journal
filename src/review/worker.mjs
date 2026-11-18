@@ -34,7 +34,7 @@ import { autoReopenAllowed } from './reopen-policy.mjs';
 import { MANUAL_HOLD_CODES } from './backlog.mjs';
 import { createRateControl, isRateLimited, isUnavailable, rateControlSettings, rateLimitBackoffMs, RATE_LIMIT_STALL_MS, unavailableSettings } from './rate-control.mjs';
 import { groupKey, groupSources, groupTextSimilarity, groupVerdict, groupWindowDays, locationGateSettings, postingLocations, postingText } from './grouping.mjs';
-import { applyRuleGates, browserAtOnce, DEFAULT_BROWSER_AT_ONCE, escalationRouting, escalationSampled, rejectionQuote, replanRuleSettled, termLocationGateSettings } from './gates.mjs';
+import { applyRuleGates, applySizeGate, browserAtOnce, DEFAULT_BROWSER_AT_ONCE, escalationRouting, escalationSampled, rejectionQuote, replanRuleSettled, termLocationGateSettings } from './gates.mjs';
 export { scheduleRefresh } from './freshness.mjs';
 
 const DAY = 86400000;
@@ -356,6 +356,7 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
   receipt.counts.gate_location = gated.location;
   receipt.counts.gate_term = gated.term;
   receipt.counts.gate_term_held = gated.termHeld;
+  receipt.counts.gate_size = gated.size;
   // Redesign C9: identity holds written before C9 get an outcome (bound when authoritative ids prove one
   // requisition, otherwise judged on their own), and recovery-created system_failure holds are re-queued once;
   // a second one stays held and is reported as an external failure of this night.
@@ -926,6 +927,8 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
     if (failed.length) receipt.stop_reason ??= 'company_size_unavailable';
     // Decisions were saved to company-size.json: reload the inputs so deliver() sees the new sizes.
     await refreshInputs();
+    // A company just found small is settled here, before its postings are fetched.
+    receipt.counts.gate_size += applySizeGate(db, { now, inputs: current, owner }).size;
   }
   // ==================================================================================================
   try {
