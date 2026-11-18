@@ -229,7 +229,7 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
   const receipt = { schema: 1, kind: 'review', run_id: runId, parent_run_id: parentRunId, started: now, finished: null, wallStarted: wallClock(), wallFinished: null, status: 'ok', stop_reason: null,
     previous_run_interrupted: false, counts: { attempts: 0, attempts_lost: 0, escalations: 0, fetched: 0, judged: 0, eligible: 0,
       gate_title: 0, gate_location: 0, gate_reopened: 0, primary_final: 0, escalation_sample: { asked: 0, overturned: 0 }, unavailable_retries: 0 }, sampling: { judged: 0, found: 0 },
-    breaches: [], external_holds: [], awaiting_user: [], awaiting_user_summary: [], model_decided: [], backlog: {}, warnings: [], errors: [] };
+    breaches: [], breach_rule: 'due_only', system_failures: [], external_holds: [], awaiting_user: [], awaiting_user_summary: [], model_decided: [], backlog: {}, warnings: [], errors: [] };
   const lease = acquireRunLease(db, { kind: 'review', owner, runId, parentRunId, now });
   if (!lease) return { ...receipt, status: 'busy' };
   receipt.previous_run_interrupted = lease.previousRunInterrupted;
@@ -895,7 +895,17 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
     const id = row.posting_id;
     pool.add(id);
     if (host) activeHosts.add(host);
-    const task = work(row).catch((error) => { poolFailure ??= { error }; }).finally(() => {
+    const task = work(row).catch((error) => {
+      // One posting's lost lease (another run took it, or its row changed under us) costs that posting only: it is
+      // left alone for this run and the next run picks it up. Losing the run's own lease still stops everything.
+      if (error?.name === 'StaleLeaseError' && error.scope === 'item') {
+        seen.add(id);
+        receipt.counts.stale_leases = (receipt.counts.stale_leases ?? 0) + 1;
+        receipt.warnings.push(`stale_lease: ${id}`);
+        return;
+      }
+      poolFailure ??= { error };
+    }).finally(() => {
       pool.delete(id);
       if (host) activeHosts.delete(host);
       active.delete(task);
@@ -1039,12 +1049,15 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
       if (row.hold_owner === 'user') receipt.awaiting_user.push({ postingId: row.posting_id, age_days: age, code: row.code, question: parseJson(row.evidence_json).question });
       else if (userOwned.has(row.posting_id)) continue;
       else if (row.state === 'held' && MANUAL_HOLD_CODES.includes(row.code)) receipt.external_holds.push({ postingId: row.posting_id, age_days: age, code: row.code });
-      else if (row.code === 'system_failure' || age >= maxWaitNights) receipt.breaches.push({ postingId: row.posting_id, age_days: age, code: row.code });
+      else if (row.state === 'failed' || row.code === 'system_failure') receipt.system_failures.push({ postingId: row.posting_id, age_days: age, code: row.code, state: row.state });
+      // A breach is work really owed now: a row waiting for a later retry is counted in the backlog instead.
+      else if (age >= maxWaitNights && (row.next_due == null || row.next_due <= now)) receipt.breaches.push({ postingId: row.posting_id, age_days: age, code: row.code });
     }
     receipt.awaiting_user_summary = awaitingUserSummary(pending);
     const noSignal = pending.filter((r) => r.lane === 'no_student_signal' && r.state === 'due');
     const outOfDirection = pending.filter((r) => r.lane === 'out_of_direction' && r.state === 'due');
     receipt.backlog = { due: pending.filter((r) => r.state === 'due').length,
+      waiting_retry: pending.filter((r) => r.state === 'due' && r.next_due != null && r.next_due > now).length,
       no_student_signal: { due: noSignal.length, oldest_days: Math.max(0, ...noSignal.map((r) => (Date.parse(now) - Date.parse(r.first_seen)) / DAY)) },
       out_of_direction: { due: outOfDirection.length, oldest_days: Math.max(0, ...outOfDirection.map((r) => (Date.parse(now) - Date.parse(r.first_seen)) / DAY)) },
       recommendation: receipt.breaches.length && Number.isFinite(budget) ? `raise budget to ${Math.max(budget + 1, Math.ceil(pending.length / Math.max(1, maxWaitNights)))}` : null };
@@ -1056,7 +1069,7 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
     receipt.backlog.actionable_due = actionable;
     receipt.backlog.held = pending.filter((r) => r.state === 'held').length;
     if (actionable && !receipt.stop_reason) receipt.stop_reason = receipt.errors.length ? 'external_failure' : 'unfinished';
-    if (receipt.status !== 'failed' && (receipt.stop_reason || receipt.breaches.length || pending.some((r) => r.state === 'failed'))) receipt.status = 'partial';
+    if (receipt.status !== 'failed' && (receipt.stop_reason || receipt.breaches.length || receipt.system_failures.length || pending.some((r) => r.state === 'failed'))) receipt.status = 'partial';
     await hooks.beforeFinish?.();
     receipt.finished = now;
     receipt.wallFinished = wallClock();

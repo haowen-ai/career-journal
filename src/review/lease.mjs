@@ -14,7 +14,8 @@ export function atomic(db, work) {
 }
 
 export class StaleLeaseError extends Error {
-  constructor(postingId) { super(`Stale review lease: ${postingId}`); this.name = 'StaleLeaseError'; }
+  // `item`: one posting's lease was lost, the run goes on without it. `run`: this worker no longer owns the run.
+  constructor(id, scope = 'item') { super(`Stale review lease: ${id}`); this.name = 'StaleLeaseError'; this.scope = scope; this.leaseId = id; }
 }
 
 export function acquireRunLease(db, { kind, owner, runId, parentRunId = null, now, staleAfterMs = 600000 }) {
@@ -30,13 +31,13 @@ export function acquireRunLease(db, { kind, owner, runId, parentRunId = null, no
 
 export function heartbeat(db, lease, { now }) {
   const changed = db.prepare("UPDATE runs SET heartbeat_at=? WHERE run_id=? AND owner=? AND status='running'").run(now, lease.runId, lease.owner).changes;
-  if (!changed) throw new StaleLeaseError(lease.runId);
+  if (!changed) throw new StaleLeaseError(lease.runId, 'run');
 }
 
 export function finishRun(db, lease, { status, receipt, now }) {
   const changed = db.prepare("UPDATE runs SET status=?,receipt_json=?,finished_at=?,heartbeat_at=? WHERE run_id=? AND owner=? AND status='running'")
     .run(status, redact(JSON.stringify(receipt)), now, now, lease.runId, lease.owner).changes;
-  if (!changed) throw new StaleLeaseError(lease.runId);
+  if (!changed) throw new StaleLeaseError(lease.runId, 'run');
 }
 
 export function claimItem(db, postingId, { owner, now, ttlMs = 1800000 }) {

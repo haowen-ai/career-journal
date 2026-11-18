@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { redact } from '../runtime/redact.mjs';
 import { atomic } from './lease.mjs';
+import { coverageSummary } from '../funnel/coverage.mjs';
 
 export function reviewExitCode(receipt) {
   const codes = { ok: 0, partial: 2, failed: 1, busy: 75, interrupted: 1, unknown: 2, running: 75 };
@@ -26,11 +27,11 @@ async function atomicFile(file, value) {
   await writeFile(tmp, `${redact(JSON.stringify(value, null, 2))}\n`, { mode: 0o600 });
   await rename(tmp, file);
 }
-export async function writeReceipt(home, receipt) {
+export async function writeReceipt(home, receipt, { latest = true } = {}) {
   const file = receiptFile(home, receipt.run_id);
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await atomicFile(file, receipt);
-  if (receipt.kind === 'daily') await atomicFile(path.join(path.dirname(file), 'latest.json'), receipt);
+  if (receipt.kind === 'daily' && latest) await atomicFile(path.join(path.dirname(file), 'latest.json'), receipt);
 }
 export async function readRunReceipt(home, runId) {
   try { return JSON.parse(await readFile(receiptFile(home, runId), 'utf8')); }
@@ -62,6 +63,10 @@ export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, tim
     started: stages.map((s) => s.runId && db.prepare('SELECT started_at FROM runs WHERE run_id=?').get(s.runId)?.started_at).filter(Boolean).sort()[0] ?? now,
     finished: now, status, worstExit: code, stages: stageRows,
     warnings: stageRows.flatMap((s) => s.receipt?.warnings ?? []), errors: stageRows.flatMap((s) => s.receipt?.errors ?? []) };
+  // Final state of every list as far as known now; browser reads update it later (refreshDailyCoverage).
+  const scanStage = stages.find((stage) => stage.name === 'scan' && stage.runId);
+  const coverage = scanStage ? coverageSummary(db, { scanRunId: scanStage.runId, now }) : null;
+  if (coverage) daily.coverage = coverage;
   atomic(db, () => {
     db.prepare(`INSERT INTO runs(run_id,kind,owner,started_at,heartbeat_at,finished_at,status,receipt_json)
       VALUES (?,'daily','daily-finalize',?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET heartbeat_at=excluded.heartbeat_at,finished_at=excluded.finished_at,status=excluded.status,receipt_json=excluded.receipt_json`)
@@ -69,4 +74,19 @@ export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, tim
   });
   await writeReceipt(home, daily);
   return daily;
+}
+
+// A browser read lands after the daily receipt was written: bring the receipt's list coverage up to date. The status and
+// exit code stay what the run itself returned; coverage says what became of its lists afterwards.
+export async function refreshDailyCoverage(db, home, { scanRunId, now }) {
+  const dailyId = db.prepare('SELECT parent_run_id FROM runs WHERE run_id=?').get(scanRunId)?.parent_run_id;
+  const row = dailyId && db.prepare("SELECT receipt_json FROM runs WHERE run_id=? AND kind='daily'").get(dailyId);
+  if (!row) return null; // Not finalized yet: finalization reads the current coverage itself.
+  const coverage = coverageSummary(db, { scanRunId, now });
+  if (!coverage) return null;
+  const receipt = { ...JSON.parse(row.receipt_json), coverage };
+  atomic(db, () => db.prepare('UPDATE runs SET receipt_json=? WHERE run_id=?').run(redact(JSON.stringify(receipt)), dailyId));
+  const newest = db.prepare("SELECT run_id FROM runs WHERE kind='daily' ORDER BY started_at DESC LIMIT 1").get()?.run_id;
+  await writeReceipt(home, receipt, { latest: newest === dailyId });
+  return coverage;
 }

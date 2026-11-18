@@ -2,6 +2,8 @@ import { COLD_START } from './contract.mjs';
 import { fetchAtsBoard } from '../scan/sources/ats-boards.mjs';
 import { simplifyUrls } from '../scan/sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
+import { alertSeverity, consecutiveNights, isPlannedBrowser, nightOf, nightsSince } from './coverage.mjs';
+import { openQuarantine } from './quarantine.mjs';
 
 const keyOf = (item) => `${item.source}\0${item.partition}`;
 const KEYWORD_SEARCH = /^keyword search\b/;
@@ -52,10 +54,14 @@ export function assessSourceHealth(db, { runId, now, manifest, reported, baselin
     let status = item.status;
     let alert = item.alert ?? null;
     const count = item.count ?? 0;
-    if (item.truncated || item.capDetected) { status = 'partial'; alert = 'cap'; }
+    // A list read in part, for any reason (a real cap is still marked capDetected on the item).
+    // Quarantined rows keep the list `partial`, so it earns no full-read mark or watermark, but they only warn.
+    const openRows = openQuarantine(db, item.source, item.partition);
+    if (isPlannedBrowser(item) && status === 'error') alert = 'browser_planned';
+    else if (item.truncated || item.capDetected) { status = 'partial'; alert = 'incomplete'; }
     else if (status === 'error') alert = 'error';
-    else if (item.quarantined > 0) { status = 'partial'; alert = 'partial'; }
     else if (status === 'partial') alert = 'partial';
+    else if (['ok', 'empty'].includes(status) && (item.quarantined > 0 || openRows.length)) { status = 'partial'; alert = 'quarantined'; }
     else if (['disabled', 'skipped'].includes(status)) { if (isExpected) { status = 'disabled'; alert = 'disabled'; } }
     else if (status === 'stale') alert = history.some((row) => ['ok', 'empty'].includes(row.status)) ? 'missing' : 'never_reported';
     else if (['ok', 'empty'].includes(status) && earlyStopped) {
@@ -79,7 +85,15 @@ export function assessSourceHealth(db, { runId, now, manifest, reported, baselin
       failStreak = 1;
       for (const row of history) { if (!failed(row)) break; failStreak += 1; }
     }
-    const result = { ...item, status, count, rawCount: item.rawCount ?? count, baseline, alert, coldStart, failStreak };
+    // Nights in a row for the alerts that only warn at first; the third makes them a problem.
+    const tonight = nightOf({ run_id: runId, started_at: now });
+    let alertNights = 1;
+    if (alert === 'quarantined') alertNights = openRows.length ? Math.max(...openRows.map((row) => nightsSince(row.first_seen_at, now))) : 1;
+    else if (['drop', 'zero'].includes(alert)) alertNights = consecutiveNights(history, tonight, (row) => ['drop', 'zero'].includes(row.alert));
+    const severity = alertSeverity(alert, { nights: alertNights });
+    const result = { ...item, status, count, rawCount: item.rawCount ?? count, baseline, alert, coldStart, failStreak, severity,
+      ...(alert === 'quarantined' ? { quarantineNights: alertNights, quarantineOpen: openRows.length } : {}),
+      ...(['drop', 'zero'].includes(alert) ? { alertNights } : {}) };
     if (result.detail) result.detail = redact(result.detail);
     db.prepare(`INSERT INTO run_sources (run_id,source,partition,status,count,errors,truncated,expected,detail,baseline,alert,raw_count,quarantined,collection_mode)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,source,partition) DO UPDATE SET status=excluded.status,count=excluded.count,

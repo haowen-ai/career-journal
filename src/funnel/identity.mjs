@@ -255,7 +255,7 @@ export function reconcileAliases(db, postingId, aliases, { now, fence, classific
   if (fence) {
     const row = db.prepare('SELECT lease_owner,lease_generation FROM reviews WHERE posting_id=?').get(postingId);
     if (row?.lease_owner !== fence.owner || row?.lease_generation !== fence.generation) {
-      const error = new Error('Stale item lease'); error.name = 'StaleLeaseError'; throw error;
+      const error = new Error('Stale item lease'); error.name = 'StaleLeaseError'; error.scope = 'item'; throw error;
     }
   }
   postingId = effective(db, postingId)?.id;

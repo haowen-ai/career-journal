@@ -9,6 +9,7 @@ import { userDecided, userLoggedPostings } from '../review/ownership.mjs';
 import { autoReopenAllowed } from '../review/reopen-policy.mjs';
 import { listingKeyOf } from '../scan/listing-key.mjs';
 import { DETAIL_SKIPPING_SOURCES, listingSignature, mergedSignature, signatureMatches } from './seen.mjs';
+import { openQuarantine, recoverQuarantined, rememberQuarantined } from './quarantine.mjs';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const stable = (value) => Array.isArray(value) ? value.map(stable) : value && typeof value === 'object'
@@ -158,6 +159,12 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     const deferSeen = seen ? db.prepare('UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
     const stampSeen = seen ? db.prepare(`UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
       WHERE source=? AND partition=? AND listing_id=?`) : null;
+    // Open quarantined rows of this list, read once per source: a valid row with the same key closes one.
+    const quarantinedKeys = new Map();
+    const quarantinedOf = (recordSource) => {
+      if (!quarantinedKeys.has(recordSource)) quarantinedKeys.set(recordSource, new Set(openQuarantine(db, recordSource, partition).map((row) => row.row_key)));
+      return quarantinedKeys.get(recordSource);
+    };
     for (const raw of records) {
       counts.observed += 1;
       // The listing id is the seen key only: it is not part of the stored record or its content hash, so adding it
@@ -165,7 +172,17 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
       const { listingId: ignoredListingId, ...fieldsOnly } = raw ?? {};
       const record = { ...fieldsOnly, source: raw?.source ?? source, partition };
       const invalid = record.invalid || (!record.title?.trim() ? 'missing title' : !canonicalUrl(record.url) ? 'missing http(s) URL' : null);
-      if (invalid) { quarantine(db, record, invalid, now); counts.quarantined += 1; continue; }
+      if (invalid) {
+        quarantine(db, record, invalid, now);
+        // Only a scan's own read keeps a row open: a browser read holds just the rows a person searched for.
+        if (seen) rememberQuarantined(db, { source: record.source, partition, record: { ...record, listingId: raw?.listingId }, reason: invalid, now, runId });
+        counts.quarantined += 1;
+        continue;
+      }
+      if (seen) {
+        const rowKey = listingKeyOf(raw ?? {});
+        if (rowKey && quarantinedOf(record.source).delete(rowKey)) recoverQuarantined(db, { source: record.source, partition, rowKey, now, runId });
+      }
       // Plan 2026-11-17: a known id is skipped only when it was classified under the current rules and its listing
       // signature is unchanged. A changed id of a detail-skipping source that was handed to the provider as known may
       // have arrived without its details: it is deferred (skipped tonight, read with details next run).
