@@ -1,12 +1,12 @@
 import { executeCareerOpsProcess } from '../integrations/careerops-process.mjs';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { JUDGMENT_SCHEMA_PATH, FORCED_DECISION_SCHEMA_PATH } from './prompt.mjs';
 import { redact } from '../runtime/redact.mjs';
 import { claudeApiAdapter } from './claude-judge.mjs';
-import { openaiApiAdapter } from './openai-judge.mjs';
+import { openaiApiAdapter, strictSchema, pruneOptionalNulls } from './openai-judge.mjs';
 
 export const QUOTA_PATTERNS = Object.freeze([/usage limit|rate limit reached|quota/i]);
 const MAX_BYTES = 2_000_000;
@@ -82,7 +82,21 @@ export function codexExecAdapter({ bin = 'codex', codexHome, model, effort, tier
     async judge(request, { attemptId, outputPath, signal } = {}) {
       required(attemptId, 'attemptId');
       const attemptWorkDir = workDir ?? await mkdtemp(path.join(os.tmpdir(), 'career-journal-judge-'));
-      const spec = buildCodexArgv({ bin, codexHome, model, effort, schemaPath: request.schemaPath ?? schemaPath, outputPath, workDir: attemptWorkDir });
+      // codex exec sends --output-schema as a strict OpenAI response format, which rejects optional properties
+      // (2026-11-24: 400 invalid_json_schema "required must include declared property kind"). Send the strict
+      // form, then prune the added nulls so the answer is validated against the original schema.
+      // An unreadable schema file is passed through unchanged, so codex reports it as before.
+      const sourceSchemaPath = request.schemaPath ?? schemaPath;
+      let originalSchema = null;
+      try { originalSchema = JSON.parse(await readFile(sourceSchemaPath, 'utf8')); } catch { originalSchema = null; }
+      const strictSchemaPath = originalSchema ? path.join(attemptWorkDir, `${attemptId}.schema.json`) : null;
+      if (strictSchemaPath) {
+        try { await writeFile(strictSchemaPath, JSON.stringify(strictSchema(originalSchema))); } catch (error) {
+          if (!workDir) await rm(attemptWorkDir, { recursive: true, force: true }); else await rm(strictSchemaPath, { force: true });
+          throw error;
+        }
+      }
+      const spec = buildCodexArgv({ bin, codexHome, model, effort, schemaPath: strictSchemaPath ?? sourceSchemaPath, outputPath, workDir: attemptWorkDir });
       const controller = new AbortController();
       let stopReason;
       let transportRetries = 0;
@@ -183,6 +197,7 @@ export function codexExecAdapter({ bin = 'codex', codexHome, model, effort, tier
         const rawText = await readFile(outputPath, 'utf8');
         let output;
         try { output = JSON.parse(rawText); } catch { return finish('invalid', { rawText, errorCode: 'output_not_json', error: 'Judge output is not JSON' }); }
+        if (originalSchema) output = pruneOptionalNulls(output, originalSchema);
         if (!(request.forceDecision ? validForcedDecision(output) : validJudgment(output))) return finish('invalid', { rawText, errorCode: 'output_schema', error: 'Judge output does not match judgment schema' });
         return finish('ok', { output, rawText });
       } catch (error) {
@@ -194,6 +209,7 @@ export function codexExecAdapter({ bin = 'codex', codexHome, model, effort, tier
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
         if (!workDir) await rm(attemptWorkDir, { recursive: true, force: true });
+        else if (strictSchemaPath) await rm(strictSchemaPath, { force: true });
       }
     },
   };
