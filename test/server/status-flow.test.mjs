@@ -133,8 +133,8 @@ test('configured AI platforms leave the flow by exact, case-insensitive company 
   assert.equal(summary.statusFlow.aiPlatform, 1);
   assert.equal(summary.statusFlow.counts.assessment, 4);
   assert.equal(without.statusFlow.counts.assessment, 5);
-  // The other dashboard numbers do not change.
-  assert.deepEqual(summary.stats, without.stats);
+  // The summary cards leave AI platforms out as well (user ruling 11/27).
+  assert.deepEqual(summary.stats, { ...without.stats, applied: without.stats.applied - 2, waiting: without.stats.waiting - 1, closed: without.stats.closed - 1 });
   const page = dashboardPage(db, new URLSearchParams({ group: 'flow-aiPlatform' }), { now, aiPlatforms });
   assert.deepEqual(page.applications.map((row) => row.id), ['platformA']);
   let body;

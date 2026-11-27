@@ -28,6 +28,8 @@ export function wasApplied(application) {
 export function applicationStats(applications) {
   const stats = { applied: 0, waiting: 0, interview: 0, closed: 0, preparing: 0, skipped: 0 };
   for (const application of applications ?? []) {
+    // AI talent platforms are counted on their own line under the status flow, not in the cards.
+    if (application?.aiPlatform) continue;
     const group = applicationGroup(application);
     if (group in stats && group !== 'applied') stats[group] += 1;
     if (wasApplied(application)) stats.applied += 1;
@@ -344,11 +346,13 @@ export function flowPercent(count, total) {
 
 function matchesFilter(application, group) {
   if (group === 'all') return application?.skipReason == null || wasApplied(application);
-  if (group === 'sent') return wasApplied(application);
   if (group === 'tasks') return hasOpenTask(application);
   if (group === 'queue') return isQueued(application);
   if (group === 'flow-aiPlatform') return isFlowAiPlatform(application);
   if (String(group).startsWith('flow-')) return statusFlowNodes(application).includes(group.slice(5));
+  // The card filters match the cards, so AI talent platforms stay out of them too.
+  if (application?.aiPlatform) return false;
+  if (group === 'sent') return wasApplied(application);
   return applicationGroup(application) === group;
 }
 

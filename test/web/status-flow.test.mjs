@@ -152,3 +152,20 @@ test('AI talent platforms are counted apart and listed by flow-aiPlatform', () =
   assert.deepEqual(filterApplications(rows, { group: 'flow-submitted' }).map((row) => row.id), ['e']);
   assert.equal(statusFlow([]).aiPlatform, 0);
 });
+
+test('summary cards and their list filters leave AI platforms out; All still lists them', async () => {
+  const { applicationStats } = await import('../../web/dashboard-model.js');
+  const apps = [
+    { id: 'a', company: 'Acme', status: 'applied' },
+    { id: 'b', company: 'micro1', status: 'assessment', aiPlatform: true },
+    { id: 'c', company: 'Mercor', status: 'rejected', aiPlatform: true },
+  ];
+  const stats = applicationStats(apps);
+  assert.equal(stats.applied, 1);
+  assert.equal(stats.waiting, 1);
+  assert.equal(stats.closed, 0);
+  for (const group of ['sent', 'waiting', 'closed']) {
+    assert.ok(filterApplications(apps, { group }).every((app) => !app.aiPlatform), group);
+  }
+  assert.equal(filterApplications(apps, { group: 'all' }).length, 3);
+});
