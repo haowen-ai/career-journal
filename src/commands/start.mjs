@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import path from 'node:path';
 import { openHomeDatabase } from '../runtime/home.mjs';
+import { loadAiPlatforms } from '../server/ai-platforms.mjs';
 import { createServer, FRIENDLY_DASHBOARD_HOST } from '../server/app.mjs';
 
 export async function startCommand(parsed, io, runtime) {
@@ -9,7 +10,8 @@ export async function startCommand(parsed, io, runtime) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('port must be an integer from 0 to 65535');
   const host = parsed.options.host ?? '127.0.0.1';
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('host must be a loopback address');
-  const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.join(runtime.root, 'web') });
+  const aiPlatforms = await loadAiPlatforms({ home: context.root, runtimeRoot: runtime.root });
+  const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.join(runtime.root, 'web'), aiPlatforms });
   server.listen(port, host);
   await once(server, 'listening');
   const address = server.address();

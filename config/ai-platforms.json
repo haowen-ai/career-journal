@@ -1,0 +1,18 @@
+{
+  "rule": "AI talent and expert-work platforms (contract AI-training work, not employers in the search). Applications to these companies are left out of the dashboard status flow and counted on a separate line. Matching is the exact company name, ignoring case and surrounding spaces. A workspace can replace this list with .career-journal/profile/ai-platforms.json in the same shape.",
+  "companies": [
+    "micro1",
+    "Handshake AI",
+    "Mercor",
+    "Alignerr",
+    "Xperteez",
+    "Xperteez Technology",
+    "TELUS",
+    "TELUS Digital",
+    "TELUS International",
+    "Terac",
+    "Outlier",
+    "Outlier AI",
+    "DataAnnotation"
+  ]
+}

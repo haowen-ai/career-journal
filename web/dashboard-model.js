@@ -251,11 +251,104 @@ export function statFilter(stat) {
   return STAT_FILTERS[stat] ?? 'all';
 }
 
+// Status flow: the junction diagram on the home page. Population is every
+// submitted application that was not withdrawn. Interview is reached by an
+// interview task or a current interview/offer status only: historical events
+// that once said "interview" were sometimes corrected and are not trusted.
+// Index rows carry the reached*/open* flags from SQL; full records derive them.
+// Stages (assessment, interview) are junction points; leaves are outcomes.
+export const STATUS_FLOW_STAGES = Object.freeze(['submitted', 'assessment', 'interview']);
+export const STATUS_FLOW_TERMINALS = Object.freeze(['noReply', 'rejected', 'assessmentTodo', 'assessmentWaiting',
+  'assessmentRejected', 'offer', 'interviewScheduled', 'interviewAwaitingSchedule', 'interviewAwaitingResult', 'interviewRejected']);
+export const STATUS_FLOW_NODES = Object.freeze([...STATUS_FLOW_STAGES, ...STATUS_FLOW_TERMINALS]);
+export const STATUS_FLOW_EDGES = Object.freeze([
+  ['submitted', 'interview'], ['submitted', 'assessment'], ['submitted', 'noReply'], ['submitted', 'rejected'],
+  ['assessment', 'interview'], ['assessment', 'assessmentTodo'], ['assessment', 'assessmentWaiting'], ['assessment', 'assessmentRejected'],
+  ['interview', 'offer'], ['interview', 'interviewScheduled'], ['interview', 'interviewAwaitingSchedule'],
+  ['interview', 'interviewAwaitingResult'], ['interview', 'interviewRejected'],
+].map((edge) => Object.freeze(edge)));
+const flowInterviewStatuses = new Set(['interview', 'offer', 'accepted', 'declined']);
+const flowOfferStatuses = new Set(['offer', 'accepted', 'declined']);
+
+function flowFlag(application, name, derive) {
+  return application[name] != null ? Boolean(application[name]) : derive(application.tasks ?? [], application.events ?? []);
+}
+
+function isOpenTask(task, kind) {
+  return task.kind === kind && task.status === 'open';
+}
+
+function inFlowPopulation(application) {
+  return Boolean(application) && String(application.status ?? '').toLowerCase() !== 'withdrawn' && wasApplied(application);
+}
+
+// Submitted, not withdrawn, but at an AI talent platform (the server flags
+// these from the configured company list): counted apart, not in the flow.
+export function isFlowAiPlatform(application) {
+  return inFlowPopulation(application) && Boolean(application.aiPlatform);
+}
+
+// Every node one application passes through, from Submitted to its leaf;
+// [] when it is outside the population.
+export function statusFlowNodes(application) {
+  const status = String(application?.status ?? '').toLowerCase();
+  if (!inFlowPopulation(application) || application.aiPlatform) return [];
+  const assessment = status === 'assessment' || flowFlag(application, 'reachedAssessment', (tasks, events) =>
+    tasks.some((task) => task.kind === 'assessment')
+    || events.some((event) => String(event.statusAfter ?? '').toLowerCase() === 'assessment'));
+  const interview = flowInterviewStatuses.has(status)
+    || flowFlag(application, 'reachedInterview', (tasks) => tasks.some((task) => task.kind === 'interview'));
+  const nodes = ['submitted'];
+  if (assessment) nodes.push('assessment');
+  if (interview) {
+    nodes.push('interview');
+    if (flowOfferStatuses.has(status)) nodes.push('offer');
+    else if (status === 'rejected') nodes.push('interviewRejected');
+    else if (flowFlag(application, 'openInterviewDated', (tasks) => tasks.some((task) => isOpenTask(task, 'interview') && task.dueAt))) nodes.push('interviewScheduled');
+    else if (flowFlag(application, 'openInterviewUndated', (tasks) => tasks.some((task) => isOpenTask(task, 'interview') && !task.dueAt))) nodes.push('interviewAwaitingSchedule');
+    else nodes.push('interviewAwaitingResult');
+  } else if (assessment) {
+    if (status === 'rejected') nodes.push('assessmentRejected');
+    else if (flowFlag(application, 'openAssessment', (tasks) => tasks.some((task) => isOpenTask(task, 'assessment')))) nodes.push('assessmentTodo');
+    else nodes.push('assessmentWaiting');
+  } else nodes.push(status === 'rejected' ? 'rejected' : 'noReply');
+  return nodes;
+}
+
+export function statusFlowGroup(application) {
+  return statusFlowNodes(application).at(-1) ?? null;
+}
+
+export function statusFlow(applications) {
+  const counts = Object.fromEntries(STATUS_FLOW_NODES.map((node) => [node, 0]));
+  const edgeCounts = new Map(STATUS_FLOW_EDGES.map(([from, to]) => [`${from}>${to}`, 0]));
+  let aiPlatform = 0;
+  for (const application of applications ?? []) {
+    if (isFlowAiPlatform(application)) aiPlatform += 1;
+    const nodes = statusFlowNodes(application);
+    nodes.forEach((node, index) => {
+      counts[node] += 1;
+      if (index) edgeCounts.set(`${nodes[index - 1]}>${node}`, edgeCounts.get(`${nodes[index - 1]}>${node}`) + 1);
+    });
+  }
+  return { total: counts.submitted, counts, aiPlatform,
+    edges: STATUS_FLOW_EDGES.map(([from, to]) => ({ from, to, count: edgeCounts.get(`${from}>${to}`) })) };
+}
+
+// "78%", "7.5%": one decimal below 10%; empty when there is nothing to divide by.
+export function flowPercent(count, total) {
+  if (!total) return '';
+  const value = (count / total) * 100;
+  return `${value > 0 && value < 9.95 ? value.toFixed(1) : Math.round(value)}%`;
+}
+
 function matchesFilter(application, group) {
   if (group === 'all') return application?.skipReason == null || wasApplied(application);
   if (group === 'sent') return wasApplied(application);
   if (group === 'tasks') return hasOpenTask(application);
   if (group === 'queue') return isQueued(application);
+  if (group === 'flow-aiPlatform') return isFlowAiPlatform(application);
+  if (String(group).startsWith('flow-')) return statusFlowNodes(application).includes(group.slice(5));
   return applicationGroup(application) === group;
 }
 

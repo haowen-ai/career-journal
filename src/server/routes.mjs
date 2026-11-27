@@ -169,7 +169,7 @@ async function sendArtifact(response, artifact, artifactRoot) {
   }
 }
 
-export async function handleApi(request, response, url, { db, config, artifactRoot, revealFile = revealInFileManager }) {
+export async function handleApi(request, response, url, { db, config, artifactRoot, revealFile = revealInFileManager, aiPlatforms = [] }) {
   if (request.method === 'GET' && url.pathname === '/api/health') {
     sendJson(response, 200, { ok: true, schemaVersion: config.schemaVersion });
     return true;
@@ -192,8 +192,8 @@ export async function handleApi(request, response, url, { db, config, artifactRo
   }
   if (request.method === 'GET' && ['/api/dashboard/page', '/api/dashboard/summary'].includes(url.pathname)) {
     sendJson(response, 200, url.pathname.endsWith('/page')
-      ? dashboardPage(db, url.searchParams)
-      : dashboardSummary(db, { timeZone: config.timezone }));
+      ? dashboardPage(db, url.searchParams, { aiPlatforms })
+      : dashboardSummary(db, { timeZone: config.timezone, aiPlatforms }));
     return true;
   }
   const artifactMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/file$/);
@@ -267,25 +267,40 @@ function dashboardSqlFunctions(db) {
 // Exact index contract: company/role/externalId/id for search; status,
 // appliedAt/skipReason and submitted/open aggregates for groups/stats; fit,
 // deadlineAt/postedAt/createdAt for role ordering; latestActivity for the old
-// route's default order. No event text, source JSON or artifact detail is read.
-export function dashboardIndex(db) {
+// route's default order; reached*/open* flags (task kind/status/due presence,
+// event status_after and current status only) for the status flow. No event text, source JSON or artifact detail is read.
+export function dashboardIndex(db, { aiPlatforms = [] } = {}) {
   dashboardSqlFunctions(db);
   const rows = db.prepare(`WITH
     e AS (SELECT application_id, MAX(dashboard_time(COALESCE(recorded_at, observed_at, occurred_at))) activity,
-      MAX(event_type = 'application_submitted' OR dashboard_submitted_status(status_after)) submitted
+      MAX(event_type = 'application_submitted' OR dashboard_submitted_status(status_after)) submitted,
+      MAX(lower(status_after) = 'assessment') assessment
       FROM application_events GROUP BY application_id),
     r AS (SELECT application_id, MAX(MAX(dashboard_time(recorded_at), dashboard_time(submitted_at))) activity,
       MAX(lifecycle = 'submitted') submitted FROM artifacts GROUP BY application_id),
-    t AS (SELECT application_id, SUM(status = 'open') open FROM application_tasks GROUP BY application_id)
+    t AS (SELECT application_id, SUM(status = 'open') open, MAX(kind = 'assessment') assessment,
+      MAX(kind = 'interview') interview, MAX(kind = 'assessment' AND status = 'open') openAssessment,
+      MAX(kind = 'interview' AND status = 'open' AND COALESCE(due_at, '') != '') openInterviewDated,
+      MAX(kind = 'interview' AND status = 'open' AND COALESCE(due_at, '') = '') openInterviewUndated
+      FROM application_tasks GROUP BY application_id)
     SELECT a.id, company, role, external_id externalId, status, applied_at appliedAt,
       created_at createdAt, skip_reason skipReason, fit, posted_at postedAt, deadline_at deadlineAt,
       COALESCE(e.submitted, 0) OR COALESCE(r.submitted, 0) submitted,
       COALESCE(t.open, 0) open,
+      COALESCE(t.assessment, 0) OR COALESCE(e.assessment, 0) OR lower(status) = 'assessment' reachedAssessment,
+      COALESCE(t.interview, 0) OR lower(status) IN ('interview', 'offer', 'accepted', 'declined') reachedInterview,
+      COALESCE(t.openAssessment, 0) openAssessment, COALESCE(t.openInterviewDated, 0) openInterviewDated,
+      COALESCE(t.openInterviewUndated, 0) openInterviewUndated,
       MAX(0, dashboard_time(updated_at), COALESCE(e.activity, 0), COALESCE(r.activity, 0)) latestActivity
     FROM applications a LEFT JOIN e ON e.application_id = a.id
     LEFT JOIN r ON r.application_id = a.id LEFT JOIN t ON t.application_id = a.id
     WHERE ${visibleDashboard} ORDER BY company COLLATE NOCASE, role COLLATE NOCASE, a.id`).all();
+  // AI talent platforms: exact company name, ignoring case and outer spaces.
+  const platforms = new Set(aiPlatforms.map((name) => String(name).trim().toLowerCase()));
+  const flags = ['reachedAssessment', 'reachedInterview', 'openAssessment', 'openInterviewDated', 'openInterviewUndated'];
   return rows.map(({ submitted, open, ...row }) => ({ ...row,
+    ...Object.fromEntries(flags.map((flag) => [flag, Boolean(row[flag])])),
+    aiPlatform: platforms.has(String(row.company ?? '').trim().toLowerCase()),
     events: submitted ? [{ type: 'application_submitted' }] : [],
     tasks: open ? [{ status: 'open' }] : [],
   })).sort((left, right) => right.latestActivity - left.latestActivity
@@ -338,8 +353,8 @@ function positivePage(value, fallback) {
   return Number.isSafeInteger(number) && number > 0 ? number : fallback;
 }
 
-export function dashboardPage(db, params, { now = Date.now() } = {}) {
-  const applications = dashboardIndex(db);
+export function dashboardPage(db, params, { now = Date.now(), aiPlatforms = [] } = {}) {
+  const applications = dashboardIndex(db, { aiPlatforms });
   const group = params.get('group') || 'all';
   const query = params.get('query') || '';
   const sort = params.get('sort') || null;
@@ -352,8 +367,8 @@ export function dashboardPage(db, params, { now = Date.now() } = {}) {
   return { total: filtered.length, page, pageSize, fitCounts: counts, applications: dashboardPageDetails(db, ids) };
 }
 
-export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC' } = {}) {
-  const index = dashboardIndex(db);
+export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPlatforms = [] } = {}) {
+  const index = dashboardIndex(db, { aiPlatforms });
   // Summary widgets explicitly need complete public task rows and the latest
   // deadline review, but never source JSON, other events or artifact details.
   const tasks = db.prepare(`SELECT application_id applicationId, id, kind, title, platform, link, due_at dueAt,
@@ -383,5 +398,6 @@ export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC' } = {}
     taskCardSummary: dashboardModel.taskCardSummary(taskApplications, { now, timeZone }),
     taskQueue: dashboardModel.taskQueue(taskApplications),
     toApplyQueue: dashboardModel.toApplyQueue(orderedWaiting, { now, timeZone }),
+    statusFlow: dashboardModel.statusFlow(index),
   };
 }

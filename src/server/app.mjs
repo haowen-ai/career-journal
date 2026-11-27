@@ -31,7 +31,7 @@ function allowedOrigin(value) {
   try { return LOOPBACK_HOSTS.has(new URL(value).hostname); } catch { return false; }
 }
 
-export function createServer({ db, config, webRoot, artifactRoot, revealFile }) {
+export function createServer({ db, config, webRoot, artifactRoot, revealFile, aiPlatforms }) {
   const resolvedWebRoot = path.resolve(webRoot);
   return http.createServer(async (request, response) => {
     try {
@@ -46,7 +46,7 @@ export function createServer({ db, config, webRoot, artifactRoot, revealFile }) 
           sendJson(response, 415, { error: 'Mutating API requests require application/json' });
           return;
         }
-        if (!await handleApi(request, response, url, { db, config, artifactRoot, revealFile })) sendJson(response, 404, { error: 'Not found' });
+        if (!await handleApi(request, response, url, { db, config, artifactRoot, revealFile, aiPlatforms })) sendJson(response, 404, { error: 'Not found' });
         return;
       }
       const asset = assets.get(url.pathname);

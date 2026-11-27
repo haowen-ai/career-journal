@@ -75,6 +75,21 @@
         </button>
       </section>
 
+      <section class="status-tree-section" aria-labelledby="status-tree-heading" data-testid="status-tree-section">
+        <div class="list-heading">
+          <div>
+            <h2 id="status-tree-heading" data-i18n="flowTitle">Where applications went</h2>
+            <p data-i18n="flowBody">Every submitted application, withdrawn ones left out. Arrows show the share of the step they leave; each outcome also shows its share of all submitted.</p>
+          </div>
+        </div>
+        <div class="status-tree-card">
+          <div class="status-tree-canvas" id="status-tree" data-testid="status-tree"></div>
+          <p class="status-tree-empty" id="status-tree-empty" data-testid="status-tree-empty" data-i18n="flowEmpty" hidden>No submitted applications yet</p>
+          <button class="flow-excluded" type="button" id="flow-excluded" data-testid="flow-excluded" hidden></button>
+          <div class="status-tree-tip" id="status-tree-tip" data-testid="status-tree-tip" aria-hidden="true" hidden></div>
+        </div>
+      </section>
+
       <section class="to-apply-section" aria-labelledby="to-apply-heading" data-testid="to-apply-section">
         <div class="list-heading">
           <div>
@@ -159,6 +174,7 @@
           </div>
           <span class="result-count" id="result-count" aria-live="polite">0 of 0</span>
         </div>
+        <p class="flow-filter" id="flow-filter" data-testid="flow-filter" hidden><span id="flow-filter-label"></span><button type="button" id="flow-filter-clear" data-testid="flow-filter-clear" data-i18n="flowFilterClear">Show all</button></p>
         <div class="role-controls" id="role-controls" data-testid="role-controls" hidden>
           <div class="role-control">
             <span class="control-label" id="sort-label" data-i18n="sortLabel">Sort by</span>

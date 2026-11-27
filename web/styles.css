@@ -347,3 +347,78 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 27px
 .pagination { display: flex; align-items: center; justify-content: center; gap: 1rem; margin: 1rem 0; flex-wrap: wrap; }
 .pagination button { padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .5rem; background: transparent; color: inherit; cursor: pointer; }
 .pagination button:disabled { opacity: .45; cursor: default; }
+
+/* Status flow: blue = progressing, teal = interview/offer, amber = the user's
+   move (assessment to do), gray = no reply or waiting, red = rejected.
+   Outcome leaves carry a heavier border than the Submitted box. */
+:root {
+  --flow-progress: var(--interview);
+  --flow-progress-fill: #eef3f9;
+  --flow-interview: var(--teal);
+  --flow-interview-fill: #e8f4f1;
+  --flow-wait: #8a9aa0;
+  --flow-wait-fill: #f2f5f5;
+  --flow-reject: var(--overdue);
+  --flow-reject-fill: #fbefed;
+  --flow-action: #c1922f;
+  --flow-action-fill: #fdf6e6;
+}
+.status-tree-section { padding-top: 40px; }
+.status-tree-section .list-heading { margin-bottom: 14px; }
+.status-tree-card { position: relative; padding: 14px 12px 10px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); box-shadow: 0 3px 10px #193d3903; }
+.status-tree-canvas { overflow-x: auto; }
+.status-tree-canvas[hidden], .status-tree-empty[hidden], .status-tree-tip[hidden], .flow-filter[hidden] { display: none; }
+/* Below 700px the diagram scrolls inside its card instead of shrinking the text. */
+.status-tree-canvas svg { display: block; width: 100%; min-width: 700px; max-width: 900px; height: auto; margin: 0 auto; }
+.status-tree-empty { margin: 18px 6px; color: var(--muted); font-size: 12px; text-align: center; }
+.flow-node { cursor: pointer; outline: none; }
+.flow-node rect { stroke-width: 1.25; }
+.flow-node.is-terminal rect { stroke-width: 2.25; }
+.flow-dot { stroke: var(--paper); stroke-width: 2; }
+.flow-dot-hit { fill: transparent; }
+.flow-node.is-stage:hover .flow-dot, .flow-node.is-stage:focus-visible .flow-dot, .flow-node.is-stage.is-selected .flow-dot { r: 9; }
+.flow-stage { fill: var(--navy); font-size: 12.5px; font-weight: 650; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.flow-stage-count { fill: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.flow-node.is-placeholder rect { stroke-dasharray: 5 4; fill: var(--paper); }
+.flow-node.is-stage:focus-visible .flow-dot-hit { fill: #168a7820; }
+.flow-node:hover rect, .flow-node:focus-visible rect, .flow-node.is-selected rect { stroke-width: 3.5; }
+.flow-node:focus-visible rect { filter: drop-shadow(0 0 3px #168a7860); }
+.flow-name { fill: var(--navy); font-size: 12.5px; font-weight: 650; }
+.flow-count { fill: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; }
+.flow-node.is-placeholder text { fill: var(--muted); }
+.flow-edge { outline: none; }
+.flow-hit { fill: none; stroke: transparent; stroke-width: 16; }
+.flow-line { fill: none; stroke-linecap: butt; opacity: .55; }
+.flow-edge.is-zero .flow-line { stroke-dasharray: 4 4; }
+.flow-edge:hover .flow-line, .flow-edge:focus-visible .flow-line { opacity: .95; }
+.flow-percent { fill: var(--ink); font-size: 11.5px; font-weight: 650; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tone-progress rect { stroke: var(--flow-progress); fill: var(--flow-progress-fill); }
+.tone-interview rect { stroke: var(--flow-interview); fill: var(--flow-interview-fill); }
+.tone-wait rect { stroke: var(--flow-wait); fill: var(--flow-wait-fill); }
+.tone-reject rect { stroke: var(--flow-reject); fill: var(--flow-reject-fill); }
+.tone-action rect { stroke: var(--flow-action); fill: var(--flow-action-fill); }
+.tone-progress .flow-dot { fill: var(--flow-progress); }
+.tone-interview .flow-dot { fill: var(--flow-interview); }
+.flow-edge.tone-progress .flow-line { stroke: var(--flow-progress); }
+.flow-arrow.tone-progress path { fill: var(--flow-progress); }
+.flow-edge.tone-interview .flow-line { stroke: var(--flow-interview); }
+.flow-arrow.tone-interview path { fill: var(--flow-interview); }
+.flow-edge.tone-wait .flow-line { stroke: var(--flow-wait); }
+.flow-arrow.tone-wait path { fill: var(--flow-wait); }
+.flow-edge.tone-reject .flow-line { stroke: var(--flow-reject); }
+.flow-arrow.tone-reject path { fill: var(--flow-reject); }
+.flow-edge.tone-action .flow-line { stroke: var(--flow-action); }
+.flow-arrow.tone-action path { fill: var(--flow-action); }
+.status-tree-tip { position: absolute; z-index: 2; max-width: min(320px, calc(100% - 8px)); padding: 6px 9px; border-radius: 7px; color: #fff; background: var(--navy); font-size: 11px; line-height: 1.4; white-space: nowrap; transform: translate(-50%, -100%); pointer-events: none; box-shadow: 0 4px 12px #12333f26; }
+.flow-filter { display: flex; align-items: center; gap: 10px; margin: -6px 0 14px; color: var(--ink); font-size: 11.5px; font-weight: 650; }
+.flow-filter button { padding: 4px 10px; border: 1px solid #d5e7e0; border-radius: 14px; color: var(--teal); background: #eaf3f0; font-size: 11px; cursor: pointer; }
+.flow-filter button:focus-visible { outline: 3px solid #168a7830; outline-offset: 2px; }
+@media (max-width: 720px) {
+  .status-tree-section { padding-top: 28px; }
+  .status-tree-card { padding: 10px 6px 6px; }
+  .status-tree-tip { white-space: normal; }
+}
+.flow-excluded { display: block; margin: 2px auto 2px; padding: 4px 8px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 11px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.flow-excluded:hover, .flow-excluded[aria-pressed="true"] { color: var(--ink); background: #eef3f2; }
+.flow-excluded:focus-visible { outline: 3px solid #168a7830; outline-offset: 2px; }
+.flow-excluded[hidden] { display: none; }

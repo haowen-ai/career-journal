@@ -96,6 +96,15 @@ test('serves the bilingual career-journal dashboard shell and rejects path trave
     assert.ok(html.indexOf('data-testid="to-apply-section"') < html.indexOf('data-testid="tasks-section"'));
     assert.ok(html.indexOf('class="stats"') < html.indexOf('data-testid="tasks-section"'));
     assert.ok(html.indexOf('data-testid="tasks-section"') < html.indexOf('id="applications-heading"'));
+    // The status flow sits right under the summary cards, above To apply.
+    assert.match(html, /<section class="status-tree-section" aria-labelledby="status-tree-heading" data-testid="status-tree-section">/);
+    assert.match(html, /<h2 id="status-tree-heading" data-i18n="flowTitle">/);
+    assert.match(html, /id="status-tree" data-testid="status-tree"/);
+    assert.match(html, /id="status-tree-empty" data-testid="status-tree-empty" data-i18n="flowEmpty" hidden/);
+    assert.match(html, /id="flow-filter" data-testid="flow-filter" hidden/);
+    assert.ok(html.indexOf('data-testid="stat-card-tasks"') < html.indexOf('data-testid="status-tree-section"'));
+    assert.ok(html.indexOf('data-testid="status-tree-section"') < html.indexOf('data-testid="to-apply-section"'));
+    assert.ok(html.indexOf('class="filter-bar"') < html.indexOf('data-testid="flow-filter"'));
     assert.equal((await fetch(`${baseUrl}/dashboard-model.js`)).status, 200);
     // Both copy tables carry the tasks card text, and every model helper the
     // page imports exists.
@@ -103,6 +112,12 @@ test('serves the bilingual career-journal dashboard shell and rejects path trave
     assert.match(app, /statTasks: 'Assessments & interviews', statTasksLabel: \(count, hint\) =>/);
     assert.match(app, /statTasks: '测评与面试准备', statTasksLabel: \(count, hint\) =>/);
     const model = await import('../../web/dashboard-model.js');
+    // Both locales name every status-flow node.
+    for (const match of app.matchAll(/flowNames: \{([^}]+)\}/g)) {
+      for (const node of model.STATUS_FLOW_NODES) assert.match(match[1], new RegExp(`\\b${node}: '`), node);
+    }
+    assert.equal([...app.matchAll(/flowNames: \{/g)].length, 2);
+    assert.equal([...app.matchAll(/flowShort: \{/g)].length, 2);
     const imported = app.match(/import \{([^}]+)\} from '\.\/dashboard-model\.js'/)[1].split(',').map((name) => name.trim()).filter(Boolean);
     assert.ok(imported.includes('taskCardSummary') && imported.includes('taskCardHint'));
     for (const name of imported) assert.ok(name in model, `dashboard-model.js exports ${name}`);

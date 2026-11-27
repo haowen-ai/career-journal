@@ -4,6 +4,7 @@ import {
   applicationStats,
   compareEventsNewestFirst,
   FIT_FILTERS,
+  flowPercent,
   hasRoleControls,
   latestEvent,
   materialKindLabel,
@@ -11,6 +12,8 @@ import {
   queueSummary,
   ROLE_SORTS,
   statFilter,
+  STATUS_FLOW_TERMINALS,
+  statusFlow,
   suggestedNextAction,
   taskCardHint,
   taskCardSummary,
@@ -62,6 +65,23 @@ const copy = {
     toApplyToday: 'Apply today', toApplyWeek: 'Due this week', toApplyLater: (count) => `Later (${count})`,
     toApplyNone: (count) => `No confirmed cutoff time (${count})`, openPosting: 'Open posting', deadlineSource: 'Source',
     toApplyEmptyTitle: 'Nothing waiting to apply', toApplyEmptyBody: 'Leads you have not applied to or skipped appear here, soonest deadline first.',
+    flowTitle: 'Where applications went',
+    flowBody: 'Every submitted application, withdrawn ones left out. Arrows show the share of the step they leave; each outcome also shows its share of all submitted.',
+    flowEmpty: 'No submitted applications yet', flowAria: 'Application status flow', flowFilterClear: 'Show all',
+    flowShort: { submitted: 'Submitted', assessment: 'Assessment', interview: 'Interview', noReply: 'No reply', rejected: 'Rejected',
+      assessmentTodo: 'To do', assessmentWaiting: 'Waiting', assessmentRejected: 'Rejected', offer: 'Offer',
+      interviewScheduled: 'Scheduled', interviewAwaitingSchedule: 'Awaiting schedule', interviewAwaitingResult: 'Awaiting result',
+      interviewRejected: 'Rejected' },
+    flowNames: { submitted: 'Submitted', assessment: 'Assessment / recorded video', interview: 'Live interview', noReply: 'No reply',
+      rejected: 'Rejected', assessmentTodo: 'Assessment to do', assessmentWaiting: 'Waiting after assessment',
+      assessmentRejected: 'Rejected after assessment', offer: 'Offer', interviewScheduled: 'Interview scheduled',
+      interviewAwaitingSchedule: 'Interview awaiting schedule', interviewAwaitingResult: 'Awaiting interview result',
+      interviewRejected: 'Rejected after interview', aiPlatform: 'AI platforms (not counted)' },
+    flowTotal: (percent) => `total ${percent}`,
+    flowEdgeTip: (from, to, count, parent, percent) => `${from} → ${to}: ${count} of ${parent} (${percent})`,
+    flowNodeTip: (name, count, percent) => (percent ? `${name}: ${count} · ${percent} of all submitted` : `${name}: ${count}`),
+    flowNodeLabel: (tip) => `${tip}. Show these applications`, flowFilterActive: (name) => `Status flow: ${name}`,
+    flowAiPlatforms: (count) => `AI platforms: ${count} ${count === 1 ? 'application' : 'applications'}, not counted`,
   },
   'zh-CN': {
     localWorkspace: '本地档案', heroEyebrow: '让每一步都有记录', heroTitle: '求职进度总览',
@@ -98,6 +118,21 @@ const copy = {
     toApplyToday: '今天要投', toApplyWeek: '本周截止', toApplyLater: (count) => `稍后（${count}）`,
     toApplyNone: (count) => `无明确截止时间（${count}）`, openPosting: '打开官网', deadlineSource: '截止来源',
     toApplyEmptyTitle: '暂无等待投递的岗位', toApplyEmptyBody: '尚未投递、也没有跳过的线索会显示在这里，截止时间最近的排在前面。',
+    flowTitle: '申请去向', flowBody: '所有已投递的申请（不含撤回）。箭头上是占出发那一步的比例，每个结果另附占全部已投的比例。',
+    flowEmpty: '还没有已投递的申请', flowAria: '申请状态流向图', flowFilterClear: '查看全部',
+    flowShort: { submitted: '已投递', assessment: '测评', interview: '面试', noReply: '无回复', rejected: '被拒',
+      assessmentTodo: '待完成', assessmentWaiting: '等待结果', assessmentRejected: '测评后被拒', offer: 'Offer',
+      interviewScheduled: '已约时间', interviewAwaitingSchedule: '等待约时间', interviewAwaitingResult: '等待面试结果',
+      interviewRejected: '面试后被拒' },
+    flowNames: { submitted: '已投递', assessment: '测评 / 录屏面试', interview: '真人面试', noReply: '无回复', rejected: '直接被拒',
+      assessmentTodo: '测评待完成', assessmentWaiting: '测评后等待结果', assessmentRejected: '测评后被拒', offer: 'Offer',
+      interviewScheduled: '面试已约时间', interviewAwaitingSchedule: '面试等待约时间', interviewAwaitingResult: '等待面试结果',
+      interviewRejected: '面试后被拒', aiPlatform: 'AI 人才平台（未计入）' },
+    flowTotal: (percent) => `占总数 ${percent}`,
+    flowEdgeTip: (from, to, count, parent, percent) => `${from} → ${to}：${parent} 个中 ${count} 个（${percent}）`,
+    flowNodeTip: (name, count, percent) => (percent ? `${name}：${count} 个，占全部已投 ${percent}` : `${name}：${count} 个`),
+    flowNodeLabel: (tip) => `${tip}。查看这些申请`, flowFilterActive: (name) => `状态流向：${name}`,
+    flowAiPlatforms: (count) => `AI 人才平台：${count} 个申请，未计入`,
   },
 };
 
@@ -131,6 +166,9 @@ const elements = {
   roleControls: document.querySelector('#role-controls'),
   tasksCard: document.querySelector('[data-testid="stat-card-tasks"]'), tasksCount: document.querySelector('#stat-tasks'),
   tasksHint: document.querySelector('#stat-tasks-hint'),
+  statusTree: document.querySelector('#status-tree'), statusTreeEmpty: document.querySelector('#status-tree-empty'),
+  statusTreeTip: document.querySelector('#status-tree-tip'),
+  flowExcluded: document.querySelector('#flow-excluded'), flowFilter: document.querySelector('#flow-filter'), flowFilterLabel: document.querySelector('#flow-filter-label'),
 };
 
 // Remembered view choices are a convenience: without storage the defaults apply.
@@ -535,6 +573,133 @@ function renderCard(application) {
   return fragment;
 }
 
+// Status flow, left to right: the Submitted box, junction dots for the
+// Assessment and Interview stages, and outcome leaves. Fixed layout in an
+// 800 x 450 viewBox; arrows carry the share of their parent and grow with sqrt(count).
+const FLOW_LEAF = { width: 136, height: 46 };
+const FLOW_ROOT = { x: 8, y: 256, width: 112, height: 48 };
+const FLOW_DOT_RADIUS = 7;
+const FLOW_DOTS = { assessment: [250, 280], interview: [470, 139] };
+const FLOW_LEAVES = {
+  noReply: [180, 340], rejected: [180, 394],
+  assessmentTodo: [440, 226], assessmentWaiting: [440, 280], assessmentRejected: [440, 334],
+  offer: [652, 8], interviewScheduled: [652, 62], interviewAwaitingSchedule: [652, 116],
+  interviewAwaitingResult: [652, 170], interviewRejected: [652, 224],
+};
+const FLOW_TONES = {
+  submitted: 'progress', assessment: 'progress', interview: 'interview', noReply: 'wait', rejected: 'reject',
+  assessmentTodo: 'action', assessmentWaiting: 'wait', assessmentRejected: 'reject', offer: 'interview',
+  interviewScheduled: 'interview', interviewAwaitingSchedule: 'interview', interviewAwaitingResult: 'interview', interviewRejected: 'reject',
+};
+const FLOW_ARROW = 10;
+
+function escapeXml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+}
+
+// Cubic Bezier control points for one arrow; the arrowhead fills the last FLOW_ARROW units.
+function flowEdgePoints({ from, to }) {
+  if (from === 'submitted' && to === 'interview') {
+    // Up out of the Submitted box and over the Assessment dot.
+    const start = [FLOW_ROOT.x + FLOW_ROOT.width / 2, FLOW_ROOT.y];
+    const end = [FLOW_DOTS.interview[0] - FLOW_DOT_RADIUS - FLOW_ARROW, FLOW_DOTS.interview[1]];
+    return [start, [start[0], end[1]], [start[0] + (end[0] - start[0]) * 0.4, end[1]], end];
+  }
+  if (from === 'assessment' && to === 'interview') {
+    // Into the bottom of the Interview dot, so the two incoming arrows stay apart.
+    const start = [FLOW_DOTS.assessment[0] + FLOW_DOT_RADIUS, FLOW_DOTS.assessment[1]];
+    const end = [FLOW_DOTS.interview[0], FLOW_DOTS.interview[1] + FLOW_DOT_RADIUS + FLOW_ARROW];
+    return [start, [start[0] + (end[0] - start[0]) * 0.6, start[1]], [end[0], end[1] + 60], end];
+  }
+  const rootStarts = { assessment: 280, noReply: 288, rejected: 296 };
+  const start = from === 'submitted'
+    ? [FLOW_ROOT.x + FLOW_ROOT.width, rootStarts[to]]
+    : [FLOW_DOTS[from][0] + FLOW_DOT_RADIUS, FLOW_DOTS[from][1]];
+  const end = FLOW_DOTS[to]
+    ? [FLOW_DOTS[to][0] - FLOW_DOT_RADIUS - FLOW_ARROW, FLOW_DOTS[to][1]]
+    : [FLOW_LEAVES[to][0] - FLOW_ARROW, FLOW_LEAVES[to][1] + FLOW_LEAF.height / 2];
+  const middle = (start[0] + end[0]) / 2;
+  return [start, [middle, start[1]], [middle, end[1]], end];
+}
+
+function flowNodeAttributes(node, tip, selected) {
+  return `tabindex="0" role="button" data-flow-node="${node}" aria-label="${escapeXml(t('flowNodeLabel')(tip))}" data-tip="${escapeXml(tip)}"${node === selected ? ' aria-current="true"' : ''}`;
+}
+
+function renderStatusTree() {
+  const flow = state.summary?.statusFlow ?? statusFlow([]);
+  const empty = !flow.total;
+  elements.statusTreeEmpty.hidden = !empty;
+  elements.statusTree.hidden = empty;
+  elements.statusTreeTip.hidden = true;
+  elements.flowExcluded.hidden = !flow.aiPlatform;
+  elements.flowExcluded.textContent = flow.aiPlatform ? t('flowAiPlatforms')(flow.aiPlatform) : '';
+  elements.flowExcluded.setAttribute('aria-pressed', String(state.group === 'flow-aiPlatform'));
+  if (empty) { elements.statusTree.innerHTML = ''; return; }
+  const short = t('flowShort'), names = t('flowNames');
+  const selected = state.group.startsWith('flow-') ? state.group.slice(5) : null;
+  const classes = (node, ...extra) => ['flow-node', `tone-${FLOW_TONES[node]}`, ...extra, node === selected ? 'is-selected' : ''].filter(Boolean).join(' ');
+  const edges = flow.edges.map((edge) => {
+    const parent = flow.counts[edge.from];
+    const percent = flowPercent(edge.count, parent);
+    const [p0, p1, p2, p3] = flowEdgePoints(edge);
+    const labelX = (p0[0] + 3 * p1[0] + 3 * p2[0] + p3[0]) / 8;
+    const labelY = (p0[1] + 3 * p1[1] + 3 * p2[1] + p3[1]) / 8;
+    const width = Math.max(1.2, 10 * Math.sqrt(edge.count / flow.total)).toFixed(1);
+    const tip = t('flowEdgeTip')(names[edge.from], names[edge.to], edge.count, parent, percent);
+    const d = `M${p0.join(',')} C${p1.join(',')} ${p2.join(',')} ${p3.join(',')}`;
+    return `<g class="flow-edge tone-${FLOW_TONES[edge.to]}${edge.count ? '' : ' is-zero'}" tabindex="0" role="img" aria-label="${escapeXml(tip)}" data-tip="${escapeXml(tip)}">
+      <path class="flow-hit" d="${d}"/><path class="flow-line" d="${d}" stroke-width="${width}" marker-end="url(#flow-arrow-${FLOW_TONES[edge.to]})"/>
+      <text class="flow-percent" x="${labelX.toFixed(1)}" y="${(labelY + 4).toFixed(1)}" text-anchor="middle">${escapeXml(percent)}</text></g>`;
+  });
+  const root = (() => {
+    const { x, y, width, height } = FLOW_ROOT;
+    const tip = t('flowNodeTip')(names.submitted, flow.total, '');
+    return `<g class="${classes('submitted', 'is-root')}" ${flowNodeAttributes('submitted', tip, selected)}>
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="10"/>
+      <text class="flow-name" x="${x + width / 2}" y="${y + 20}" text-anchor="middle">${escapeXml(short.submitted)}</text>
+      <text class="flow-count" x="${x + width / 2}" y="${y + 38}" text-anchor="middle">${flow.total}</text></g>`;
+  })();
+  const dots = Object.entries(FLOW_DOTS).map(([node, [cx, cy]]) => {
+    const tip = t('flowNodeTip')(names[node], flow.counts[node], '');
+    return `<g class="${classes(node, 'is-stage')}" ${flowNodeAttributes(node, tip, selected)}>
+      <circle class="flow-dot-hit" cx="${cx}" cy="${cy}" r="18"/><circle class="flow-dot" cx="${cx}" cy="${cy}" r="${FLOW_DOT_RADIUS}"/>
+      <text class="flow-stage" x="${cx - 10}" y="${cy - 11}" text-anchor="end">${escapeXml(short[node])} <tspan class="flow-stage-count">${flow.counts[node]}</tspan></text></g>`;
+  });
+  const leaves = Object.entries(FLOW_LEAVES).map(([node, [x, y]]) => {
+    const count = flow.counts[node];
+    const total = flowPercent(count, flow.total);
+    const tip = t('flowNodeTip')(names[node], count, total);
+    const cx = x + FLOW_LEAF.width / 2;
+    return `<g class="${classes(node, 'is-terminal', node === 'offer' && !count ? 'is-placeholder' : '')}" ${flowNodeAttributes(node, tip, selected)}>
+      <rect x="${x}" y="${y}" width="${FLOW_LEAF.width}" height="${FLOW_LEAF.height}" rx="9"/>
+      <text class="flow-name" x="${cx}" y="${y + 19}" text-anchor="middle">${escapeXml(short[node])}</text>
+      <text class="flow-count" x="${cx}" y="${y + 36}" text-anchor="middle">${count} · ${escapeXml(t('flowTotal')(total))}</text></g>`;
+  });
+  const markers = ['progress', 'interview', 'action', 'wait', 'reject'].map((tone) => `<marker id="flow-arrow-${tone}" class="flow-arrow tone-${tone}" viewBox="0 0 10 10" refX="0" refY="5" markerWidth="${FLOW_ARROW}" markerHeight="${FLOW_ARROW}" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker>`);
+  elements.statusTree.innerHTML = `<svg viewBox="0 0 800 450" role="group" aria-label="${escapeXml(t('flowAria'))}"><defs>${markers.join('')}</defs>${edges.join('')}${root}${dots.join('')}${leaves.join('')}</svg>`;
+}
+
+function showFlowTip(target, event) {
+  const tip = elements.statusTreeTip;
+  const card = tip.parentElement.getBoundingClientRect();
+  const box = target.getBoundingClientRect();
+  const x = event?.clientX ?? box.left + box.width / 2;
+  const y = event?.clientY ?? box.top;
+  tip.textContent = target.dataset.tip;
+  tip.hidden = false;
+  const half = tip.offsetWidth / 2;
+  tip.style.left = `${Math.min(Math.max(x - card.left, half + 4), card.width - half - 4)}px`;
+  tip.style.top = `${y - card.top - 10}px`;
+}
+
+function selectFlowNode(node) {
+  state.group = `flow-${node}`;
+  document.querySelectorAll('[data-filter]').forEach((candidate) => candidate.setAttribute('aria-pressed', 'false'));
+  load(1);
+  document.querySelector('.applications-section').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+}
+
 function applyLocale() {
   document.documentElement.lang = state.locale;
   document.title = state.locale === 'zh-CN' ? 'CAREER JOURNAL · 求职记录' : 'CAREER JOURNAL';
@@ -563,6 +728,10 @@ function render() {
   const filterCounts = state.summary?.groups ?? {};
   for (const [key, value] of Object.entries(filterCounts)) document.querySelector(`[data-count="${key}"]`).textContent = value;
   renderTasksCard();
+  renderStatusTree();
+  const flowNode = state.group.startsWith('flow-') ? state.group.slice(5) : null;
+  elements.flowFilter.hidden = !flowNode;
+  elements.flowFilterLabel.textContent = flowNode ? t('flowFilterActive')(t('flowNames')[flowNode] ?? flowNode) : '';
   renderToApply();
   renderTasks();
   const roleView = hasRoleControls(state.group);
@@ -676,6 +845,28 @@ document.querySelectorAll('[data-scroll-target]').forEach((card) => card.addEven
   (heading.closest('section') ?? heading).scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   heading.focus({ preventScroll: true });
 }));
+// Status flow boxes filter the list like a summary card; arrows and boxes show
+// their numbers on hover or focus.
+elements.statusTree.addEventListener('click', (event) => {
+  const node = event.target.closest?.('[data-flow-node]');
+  if (node) selectFlowNode(node.dataset.flowNode);
+});
+elements.statusTree.addEventListener('keydown', (event) => {
+  const node = event.target.closest?.('[data-flow-node]');
+  if (!node || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  selectFlowNode(node.dataset.flowNode);
+});
+for (const name of ['mouseover', 'mousemove', 'focusin']) {
+  elements.statusTree.addEventListener(name, (event) => {
+    const target = event.target.closest?.('[data-tip]');
+    if (target) showFlowTip(target, name === 'focusin' ? null : event);
+    else elements.statusTreeTip.hidden = true;
+  });
+}
+for (const name of ['mouseleave', 'focusout']) elements.statusTree.addEventListener(name, () => { elements.statusTreeTip.hidden = true; });
+elements.flowExcluded.addEventListener('click', () => selectFlowNode('aiPlatform'));
+document.querySelector('#flow-filter-clear').addEventListener('click', () => document.querySelector('[data-filter="all"]').click());
 elements.languageToggle.addEventListener('click', () => {
   state.locale = state.locale === 'en' ? 'zh-CN' : 'en';
   try { localStorage.setItem('career-journal-locale', state.locale); } catch {}
