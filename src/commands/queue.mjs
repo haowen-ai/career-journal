@@ -15,13 +15,13 @@ import { companyExcluded } from '../review/excluded.mjs';
 import { companySizeGate } from '../review/company-size.mjs';
 import { companySizeModel, companySizeSettings, createCompanySizeResolver } from '../review/company-size-runtime.mjs';
 import { evaluateLimits, limitCounts } from '../review/limits.mjs';
-import { duplicateOfSubmitted, submittedApplications, withdrawDuplicateLead } from '../review/duplicate.mjs';
+import { duplicateOfSubmitted, submittedApplications, withdrawDuplicateLead, holdSameTitleLead } from '../review/duplicate.mjs';
 import { loadUserOverrides, withOverrides } from '../review/overrides.mjs';
 import { deliver, restoredVerdict } from '../review/deliver.mjs';
 import { claimItem } from '../review/lease.mjs';
 import { userDecided } from '../review/ownership.mjs';
 import { reopenVoidedWithdrawals } from '../review/backlog.mjs';
-import { submittedApplicationIndex, submittedDuplicate, submittedKeysOf, identityOptionsOf, suspectIndex, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG } from '../funnel/identity.mjs';
+import { submittedApplicationIndex, submittedDuplicate, submittedKeysOf, identityOptionsOf, suspectIndex, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG, sameTitleSubmitted, SAME_TITLE_HOLD } from '../funnel/identity.mjs';
 import { normalizeText } from '../scan/text.mjs';
 import { configuredDecisionAdapters } from './email.mjs';
 import { profileOption } from './scan.mjs';
@@ -525,7 +525,7 @@ function rescreenDuplicates(db, { policy = {}, now, apply = false }) {
   const owners = new Map();
   const partners = new Map();
   for (const { app, posting, fallback } of rest) {
-    const keys = new Set([...(posting ? submittedKeysOf(posting, identity) : []), ...submittedKeysOf(fallback, identity)]);
+    const keys = new Set([...(posting ? submittedKeysOf(posting, identity, db) : []), ...submittedKeysOf(fallback, identity)]);
     for (const key of keys) {
       const first = owners.get(key);
       if (!first) { owners.set(key, app); continue; }
@@ -535,9 +535,24 @@ function rescreenDuplicates(db, { policy = {}, now, apply = false }) {
     }
   }
   let flagged = 0;
+  let held = 0;
+  const heldIds = new Set();
   if (check) {
     const suspects = suspectIndex(db, { companyAliases: identity.companyAliases });
+    // 2026-11-30: a lead with the same company and normalised title as a submitted application leaves the queue as a
+    // hold for the user (as delivery does), unless the user already resolved it as a different role.
     for (const { app, posting } of rest) {
+      let cleared = [];
+      try { cleared = posting?.review_state ? JSON.parse(db.prepare('SELECT evidence_json FROM reviews WHERE posting_id=?').get(posting.id)?.evidence_json || '{}')?.sameTitleCleared ?? [] : []; } catch { cleared = []; }
+      const twins = sameTitleSubmitted(db, { company: app.company, title: app.role }, { identityOptions: identity, duplicateCheck: check, index: suspects, exclude: [app.id], cleared });
+      if (!twins.length) continue;
+      held += 1;
+      heldIds.add(app.id);
+      const action = apply ? holdSameTitleLead(db, { applicationId: app.id, postingId: posting?.review_state ? posting.id : null, applicationIds: twins, now }).action : 'would_hold';
+      results.push({ applicationId: app.id, company: app.company, role: app.role, code: SAME_TITLE_HOLD, detail: twins.join('; '), applicationIds: twins, action });
+    }
+    for (const { app, posting } of rest) {
+      if (heldIds.has(app.id)) continue;
       const list = suspectedDuplicates(db, { company: app.company, title: app.role }, { identityOptions: identity, duplicateCheck: check, index: suspects,
         exclude: [app.id, ...confirmed, ...(partners.get(app.id) ?? [])] });
       if (!list.length) continue;
@@ -566,7 +581,7 @@ function rescreenDuplicates(db, { policy = {}, now, apply = false }) {
         detail: list.map((item) => `${item.applicationId} (${item.status}, ${item.similarity})`).join('; '), applicationIds: list.map((item) => item.applicationId), action });
     }
   }
-  return { dryRun: !apply, only: 'dedup', leads: leads.length, violations: confirmed.size, flagged, duplicateLeads: results.filter((item) => item.code === 'duplicate_lead').length,
+  return { dryRun: !apply, only: 'dedup', leads: leads.length, violations: confirmed.size, flagged, held, duplicateLeads: results.filter((item) => item.code === 'duplicate_lead').length,
     results, companyVariants: companyVariants(db, policy), ...(check ? {} : { warnings: ['duplicateCheck missing in company-overrides.json: no suspected-duplicate flags, no configured job-id URL formats'] }) };
 }
 
@@ -664,7 +679,7 @@ export async function queueCommand(parsed, io, runtime = {}) {
         for (const item of summary.results) io.out([item.action, item.code, item.company, item.role, item.applicationId, item.detail ?? ''].join('\t'));
         for (const item of summary.companyVariants) io.out(['company_variant', item.shorter, item.longer].join('\t'));
         for (const warning of summary.warnings ?? []) io.out(`warning: ${warning}`);
-        io.out(`${summary.violations} of ${summary.leads} leads are confirmed duplicates, ${summary.flagged} flagged suspected, ${summary.duplicateLeads} duplicate lead pairs, ${summary.companyVariants.length} company variants${summary.dryRun ? ' (dry run, nothing written; --apply withdraws confirmed duplicates and writes the flags)' : ''}`);
+        io.out(`${summary.violations} of ${summary.leads} leads are confirmed duplicates, ${summary.held} held as same title as a submitted application, ${summary.flagged} flagged suspected, ${summary.duplicateLeads} duplicate lead pairs, ${summary.companyVariants.length} company variants${summary.dryRun ? ' (dry run, nothing written; --apply withdraws confirmed duplicates and writes the flags)' : ''}`);
       } else {
         for (const item of summary.results) io.out([item.action, item.code, item.company, item.role, item.applicationId, item.detail ?? ''].join('\t'));
         if (sizeDecisions) io.out(`company sizes: ${sizeDecisions.decided.length} decided, ${sizeDecisions.failed.length} failed${sizeDecisions.failed.map((item) => `\n  failed\t${item.company}\t${item.error}`).join('')}`);

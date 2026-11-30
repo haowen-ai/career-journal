@@ -52,6 +52,20 @@ export function builtinFetcher({ fetchImpl = globalThis.fetch, timeoutMs = 30000
       if (req?.provider === 'greenhouse') api = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(req.tenant)}/jobs/${req.id}`;
       if (req?.provider === 'lever') api = `https://api.lever.co/v0/postings/${encodeURIComponent(req.tenant)}/${req.id}`;
       if (req?.provider === 'ashby') api = `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(req.tenant)}`;
+      // SmartRecruiters posts one requisition per office as separate postings; refNumber and jobId name the requisition.
+      if (req?.provider === 'smartrecruiters') {
+        const { response, text } = await read(`https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(req.tenant)}/postings/${req.id}`);
+        if (response.ok) {
+          const data = JSON.parse(text);
+          const sections = data.jobAd?.sections ?? {};
+          const place = [data.location?.city, data.location?.region].filter(Boolean).join(', ');
+          return { ok: true, httpStatus: 200, finalUrl: request.url, method: 'ats_api', title: data.name, company: data.company?.name ?? request.known?.company,
+            requisitionId: String(data.id ?? req.id), employerIds: [data.refNumber, data.jobId].filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim()),
+            locations: place ? [place] : [], offices: [], remote: data.location?.remote ?? null, workplaceType: null, employmentType: data.typeOfEmployment?.label ?? null,
+            text: ['companyDescription', 'jobDescription', 'qualifications', 'additionalInformation'].map((key) => sections[key]?.text).filter(Boolean).map(plainText).join('\n\n'),
+            jsonLd: null, closedWording: null };
+        }
+      }
       if (api) {
         const { response, text } = await read(api);
         if (response.ok) {
@@ -71,6 +85,7 @@ export function builtinFetcher({ fetchImpl = globalThis.fetch, timeoutMs = 30000
         }
       }
       const { response, text } = await read(request.url);
+      const employerIds = await eightfoldIds(request.url, read);
       let job;
       const visit = (value) => {
         if (Array.isArray(value)) return value.map(visit).find(Boolean);
@@ -85,10 +100,29 @@ export function builtinFetcher({ fetchImpl = globalThis.fetch, timeoutMs = 30000
         company: job?.hiringOrganization?.name, requisitionId: job?.identifier?.value ?? null,
         locations: [job?.jobLocation].flat().filter(Boolean), offices: [], remote: job?.jobLocationType ?? null,
         employmentType: job?.employmentType, text: plainText(job?.description ?? text), jsonLd: job ?? null,
-        closedWording: closedPageWording(plainText(text)) };
+        closedWording: closedPageWording(plainText(text)), ...(employerIds.length ? { employerIds } : {}) };
     } catch (error) { return { ok: false, error: controller.signal.aborted ? 'timeout' : error.message }; }
     finally { clearTimeout(timer); }
   } };
+}
+
+// Eightfold careers sites (<tenant>.eightfold.ai, or an employer domain such as careers.qualcomm.com) link a job as
+// /careers/job/<pid>; the employer's own job id (display_job_id, ats_job_id) is only in the apply API. A failed or
+// non-Eightfold answer gives no ids and changes nothing else.
+async function eightfoldIds(value, read) {
+  let url;
+  try { url = new URL(value); } catch { return []; }
+  const pid = /^\/careers\/job\/(\d{6,})\/?$/.exec(url.pathname)?.[1];
+  if (!pid) return [];
+  const host = url.hostname.toLowerCase();
+  const domain = url.searchParams.get('domain') ?? (host.endsWith('.eightfold.ai') ? `${host.split('.')[0]}.com` : host.replace(/^(?:careers|jobs|www)\./, ''));
+  try {
+    const { response, text } = await read(`${url.origin}/api/apply/v2/jobs/${pid}?domain=${encodeURIComponent(domain)}`);
+    if (!response.ok) return [];
+    const data = JSON.parse(text);
+    if (String(data?.id) !== pid) return [];
+    return [...new Set([data.display_job_id, data.ats_job_id].filter((id) => id != null && String(id).trim()).map((id) => String(id).trim()))];
+  } catch { return []; }
 }
 
 // Wording of an employer page that no longer shows the posting. A wrong closure drops a live posting with no

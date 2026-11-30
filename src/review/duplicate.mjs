@@ -162,3 +162,31 @@ export function withdrawDuplicateLead(db, { applicationId, postingId = null, vio
     return { action: 'withdrawn' };
   });
 }
+
+// 2026-11-30: `queue rescreen --only dedup --apply` holds a visible lead whose company and normalised title equal a
+// submitted application's (identity.mjs sameTitleSubmitted), exactly as delivery would: review held for the user with
+// code same_title_submitted, the lead hidden with a 待核 skip reason, a review_held event. Never withdrawn.
+export function holdSameTitleLead(db, { applicationId, postingId, applicationIds, now, owner = 'queue-rescreen-dedup' }) {
+  if (db.prepare('SELECT status FROM applications WHERE id=?').get(applicationId)?.status !== 'lead') return { action: 'not_a_lead' };
+  if (!postingId || !db.prepare('SELECT 1 FROM reviews WHERE posting_id=?').get(postingId)) return { action: 'no_review' };
+  const fence = claimItem(db, postingId, { owner, now });
+  if (!fence) return { action: 'busy' };
+  const question = `Same company and title as submitted application ${applicationIds.join(', ')}: apply only if this is a different role (review resolve --result ok), else skip.`;
+  const reason = `待核: same_title_submitted — ${question}`;
+  return atomic(db, () => {
+    assertFence(db, postingId, fence);
+    const review = db.prepare('SELECT evidence_json FROM reviews WHERE posting_id=?').get(postingId);
+    let old = {};
+    try { old = JSON.parse(review?.evidence_json || '{}') ?? {}; } catch { old = {}; }
+    const changed = db.prepare(`UPDATE reviews SET state='held',decision='unclear',code='same_title_submitted',stage='deliver',evidence_json=?,hold_owner='user',hold_since=?,next_due=NULL,
+      lease_owner=NULL,lease_until=NULL,updated_at=? WHERE posting_id=? AND lease_owner=? AND lease_generation=?`)
+      .run(JSON.stringify({ ...old, question, holdFactIds: [], sameTitleOf: applicationIds }), now, now, postingId, fence.owner, fence.generation).changes;
+    if (changed !== 1) throw new Error('Same-title hold readback mismatch');
+    db.prepare("INSERT INTO review_log(posting_id,at,stage,kind,payload_json) VALUES (?,?,'deliver','outcome',?)")
+      .run(postingId, now, redact(JSON.stringify({ action: 'rescreen_dedup_held', applicationId, sameTitleOf: applicationIds })));
+    recordEvent(db, { id: randomUUID(), applicationId, type: 'review_held', observedAt: now, recordedAt: now, title: 'review_held', note: reason,
+      source: { actor: 'review-worker', kind: 'queue-rescreen-dedup', postingId, sameTitleOf: applicationIds }, statusAfter: null }, { withinTransaction: true });
+    db.prepare("UPDATE applications SET skip_reason=?,skip_owner='review',updated_at=? WHERE id=?").run(reason, now, applicationId);
+    return { action: 'held' };
+  });
+}

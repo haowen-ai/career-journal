@@ -46,6 +46,10 @@
 // flagged suspected_duplicate:<applied application id>"; the coordinator compares flagged leads before an apply batch.
 // The 2026-09-30 rule (never apply twice to one program) is now kept by that flag plus the body rule (official titles
 // equal and official text >= 0.9 → duplicate_submitted). D1 (same requisition) is unchanged.
+// Amended 2026-11-30 (dedupe-1130.test.mjs, contract (c)): with a duplicateCheck block, a lead whose company and
+// normalised title equal a submitted application's is held for the user (code same_title_submitted, hidden, never
+// withdrawn or settled) instead of queued; the user's resolve releases it. Similar-but-different titles stay visible
+// and flagged. Assertions below that expected an identical-title lead to stay visible now expect that hold.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, load, insertPosting, insertReview, reviewOf, eventsOf, applicationsCount, fakeJudge, seedApplication, T0, at } from '../../test-utils/funnel-v3.mjs';
@@ -316,8 +320,10 @@ test('[L2] delivery never creates or keeps a visible lead for a posting that dup
   assert.ok(queued(db).includes('lead-program'), 'fixture: the legacy lead starts visible in the queue');
   const fence = claimItem(db, 'p-lead-dup', { owner: 'worker-a', now: at(0.1) });
   deliver(db, { postingId: 'p-lead-dup', verdict: ELIGIBLE, fence, now: at(0.1), policy: dupPolicy() });
-  assert.ok(queued(db).includes('lead-program'), 'a title-only hit keeps the lead visible (D2 amended)');
-  assert.notEqual(reviewOf(db, 'p-lead-dup').code, 'already_submitted');
+  // Amended 2026-11-30: the identical title is held for the user, not settled and not withdrawn.
+  assert.ok(!queued(db).includes('lead-program'), 'an identical-title hit is held out of the queue (2026-11-30)');
+  assert.equal(db.prepare("SELECT status FROM applications WHERE id = 'lead-program'").get().status, 'lead', 'held, not withdrawn');
+  assert.deepEqual([reviewOf(db, 'p-lead-dup').state, reviewOf(db, 'p-lead-dup').code], ['held', 'same_title_submitted']);
   assert.deepEqual(suspectedOf(db, 'p-lead-dup'), ['suspected_duplicate:applied-program'], 'flagged with the applied application');
 
   // The requisition duplicate stays settled: a later eligible verdict (redecide, refresh) must not restore it.
@@ -518,7 +524,7 @@ test('[A] same: Nissan "Data Science Intern" Smyrna [redacted] vs applied Frankl
   assert.equal(appliedState(result.db, result.appliedId), result.before);
 });
 
-test('[A] same official title, the applied side has no URL or id, the new posting is a different job: visible lead with suspected_duplicate, not already_submitted (dedupe D2-noid)', async () => {
+test('[A] same official title, the applied side has no URL or id, the new posting is a different job: held for the user with suspected_duplicate, not already_submitted (dedupe D2-noid, amended 2026-11-30)', async () => {
   const policy = dupPolicy();
   const pair = { company: 'Example Software',
     lead: { role: 'Summer 2027: Product Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-product-manager-intern/27595/[redacted]' },
@@ -527,8 +533,8 @@ test('[A] same official title, the applied side has no URL or id, the new postin
   assert.equal(result.review?.state, 'due', `reviewed normally (code ${result.review?.code})`);
   await deliverWith(result.db, result.postingId, policy);
   const lead = result.db.prepare('SELECT application_id FROM postings WHERE id = ?').get(result.postingId)?.application_id;
-  assert.ok(lead && queued(result.db).includes(lead), 'a visible lead');
-  assert.notEqual(reviewOf(result.db, result.postingId).code, 'already_submitted');
+  assert.ok(lead && !queued(result.db).includes(lead), 'a lead held out of the queue (2026-11-30)');
+  assert.equal(reviewOf(result.db, result.postingId).code, 'same_title_submitted');
   assert.deepEqual(suspectedOf(result.db, result.postingId), [`suspected_duplicate:${result.appliedId}`]);
   assert.equal(appliedState(result.db, result.appliedId), result.before);
 });
@@ -561,7 +567,9 @@ test('[L2] delivery settles a cross-ATS repost as duplicate_submitted when both 
   assert.equal(db.prepare("SELECT COUNT(*) n FROM applications WHERE status = 'lead' AND skip_reason IS NULL").get().n, 0, 'no visible lead');
   const different = setup(OTHER_BODY);
   const result = await deliverWith(different, 'p-pay-new', policy);
-  assert.equal(result.action, 'created', `a different body (similarity well below 0.9) is delivered normally: ${reviewOf(different, 'p-pay-new').code}`);
+  // Amended 2026-11-30: a different body is not settled duplicate_submitted, but the equal title still holds it for the user.
+  assert.notEqual(reviewOf(different, 'p-pay-new').code, 'duplicate_submitted', 'a different body (similarity well below 0.9) is not settled');
+  assert.deepEqual([result.action, reviewOf(different, 'p-pay-new').code], ['hidden', 'same_title_submitted']);
 });
 
 test('[A] an alias-table subsidiary with a similar title (Jaccard >= flagSimilarity) is flagged and still reviewed, never withdrawn (dedupe F3)', async () => {
@@ -602,7 +610,7 @@ test('[A] company-overrides.json duplicateCheck is validated: a regex that does 
 // Code review 2026-11-10: a title made only of noise words and a year ("Summer Internship Program 2027") filters to an
 // empty word set. An identical normalised title always flags; when either filtered set is empty, the unfiltered
 // normalised titles are compared against the same threshold.
-test('[A] an identical title made only of noise words is still flagged suspected_duplicate; two different all-noise titles are not (dedupe F3-empty)', async () => {
+test('[A] an identical title made only of noise words is still flagged suspected_duplicate (and held, 2026-11-30); two different all-noise titles are not (dedupe F3-empty)', async () => {
   const policy = dupPolicy();
   const pair = { company: 'Example Logistics',
     lead: { role: 'Summer Internship Program 2027', url: 'https://job-boards.greenhouse.io/examplelogistics/jobs/7700002' },
@@ -611,9 +619,9 @@ test('[A] an identical title made only of noise words is still flagged suspected
   assert.equal(result.review?.state, 'due', `reviewed (code ${result.review?.code})`);
   await deliverWith(result.db, result.postingId, policy);
   const lead = result.db.prepare('SELECT application_id FROM postings WHERE id = ?').get(result.postingId)?.application_id;
-  assert.ok(lead && queued(result.db).includes(lead), 'a visible lead');
+  assert.ok(lead && !queued(result.db).includes(lead), 'the identical title is held out of the queue (2026-11-30)');
+  assert.equal(reviewOf(result.db, result.postingId).code, 'same_title_submitted');
   assert.deepEqual(suspectedOf(result.db, result.postingId), [`suspected_duplicate:${result.appliedId}`], 'flagged although the filtered titles are empty');
-  assert.deepEqual(listQueue(result.db).find((item) => item.id === lead)?.suspectedDuplicateOf, [result.appliedId]);
   // Control: two different titles that are both empty after filtering; unfiltered similarity 1/7 < 0.6.
   const control = await newListingWith({ ...pair, applied: { ...pair.applied, role: 'Fall Co-op Program 2026' } }, 551, policy);
   await deliverWith(control.db, control.postingId, policy);
@@ -676,7 +684,9 @@ test('[B] queue rescreen --only dedup --apply withdraws only dedup cases with th
   const excludedOnly = lead('Excluded Example Co', 'Treasury Intern', 'https://job-boards.greenhouse.io/excludedexample/jobs/9100201');
   const small = lead('Tiny Example Co', 'Data Intern', 'https://job-boards.greenhouse.io/tinyexample/jobs/9100301');
   const capped = lead('Capped Example Co', 'Analytics Intern', 'https://job-boards.greenhouse.io/cappedexample/jobs/9100302');
-  const suspect = lead('Flag Example Co', 'Data Science Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/9100101');
+  // 2026-11-30: a similar title is flagged and stays queued; the identical title (twin) is held for the user.
+  const suspect = lead('Flag Example Co', 'Data Science Intern, Analytics', 'https://job-boards.greenhouse.io/flagexample/jobs/9100101');
+  const twin = lead('Flag Example Co', 'Data Science Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/9100103');
   const clean = lead('Flag Example Co', 'Supply Chain Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/9100102');
   const snapshot = () => JSON.stringify({ apps: db.prepare('SELECT * FROM applications ORDER BY id').all(), reviews: db.prepare('SELECT * FROM reviews ORDER BY posting_id').all(),
     events: db.prepare('SELECT * FROM application_events ORDER BY id').all() });
@@ -688,6 +698,8 @@ test('[B] queue rescreen --only dedup --apply withdraws only dedup cases with th
   assert.equal(planned[sameReq.appId]?.code, 'already_submitted');
   assert.equal(planned[bodyDup.appId]?.code, 'duplicate_submitted');
   assert.equal(planned[suspect.appId]?.code, 'suspected_duplicate');
+  assert.equal(planned[twin.appId]?.code, 'same_title_submitted');
+  assert.equal(planned[twin.appId]?.action, 'would_hold');
   for (const other of [excludedOnly, small, capped, clean]) assert.equal(planned[other.appId], undefined, `${other.appId}: no gate other than dedup is applied`);
   const eventsBefore = { excluded: eventsOf(db, excludedOnly.appId).length };
   const applied_ = rescreenLeads(db, { policy, now: T0, only: 'dedup', apply: true });
@@ -704,7 +716,10 @@ test('[B] queue rescreen --only dedup --apply withdraws only dedup cases with th
   for (const other of [excludedOnly, small, capped, suspect, clean]) assert.deepEqual(app(other.appId), { status: 'lead', skip_reason: null, skip_owner: null }, `${other.appId} stays a lead`);
   assert.equal(eventsOf(db, excludedOnly.appId).length, eventsBefore.excluded, 'no event for the excluded-only lead');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM review_log WHERE kind = 'delivery'").get().n, 0, '--only dedup never calls deliver');
-  assert.ok(applied_.results.every((item) => ['already_submitted', 'duplicate_submitted', 'suspected_duplicate', 'duplicate_lead'].includes(item.code)), JSON.stringify(applied_.results));
+  assert.ok(applied_.results.every((item) => ['already_submitted', 'duplicate_submitted', 'suspected_duplicate', 'duplicate_lead', 'same_title_submitted'].includes(item.code)), JSON.stringify(applied_.results));
+  assert.deepEqual(app(twin.appId).status, 'lead', 'the twin is held, not withdrawn');
+  assert.match(app(twin.appId).skip_reason, /^待核: same_title_submitted/);
+  assert.deepEqual([reviewOf(db, twin.postingId).state, reviewOf(db, twin.postingId).code], ['held', 'same_title_submitted']);
   assert.deepEqual(suspectedOf(db, suspect.postingId), [`suspected_duplicate:${flagApplied}`], 'the suspect is flagged, not withdrawn');
   const list = listQueue(db);
   const flaggedItem = list.find((item) => item.id === suspect.appId);

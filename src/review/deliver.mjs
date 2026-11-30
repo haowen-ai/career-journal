@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createApplication } from '../commands/application.mjs';
-import { bindApplication, submittedApplicationIndex, submittedDuplicate, identityOptionsOf, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG } from '../funnel/identity.mjs';
+import { bindApplication, submittedApplicationIndex, submittedDuplicate, identityOptionsOf, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG, sameTitleSubmitted, SAME_TITLE_HOLD } from '../funnel/identity.mjs';
 import { SUBMITTED_STATUSES } from '../funnel/contract.mjs';
 import { recordEvent } from '../domain/events.mjs';
 import { atomic, assertFence, claimItem } from './lease.mjs';
@@ -193,6 +193,16 @@ export function deliver(db, { postingId, verdict, fence, now, policy = {}, fresh
       const suspects = !duplicate && !repost && ['eligible', 'unclear'].includes(value.decision)
         ? suspectedFlags(suspectedDuplicates(db, posting, { identityOptions: identity, duplicateCheck: policy.duplicateCheck, exclude: [app?.id] })) : [];
       value = { ...value, flags: [...new Set([...(value.flags ?? []).filter((flag) => !String(flag).startsWith(SUSPECTED_FLAG)), ...suspects])] };
+      // 2026-11-30: an eligible posting with the same company and normalised title as a submitted application is held
+      // for the user instead of queued (a re-post under a new requisition, another office's copy, or a link with no
+      // shared id). The user's resolve (explicit) releases it and clears those applications for this posting.
+      const twins = !duplicate && !repost && value.decision === 'eligible'
+        ? sameTitleSubmitted(db, posting, { identityOptions: identity, duplicateCheck: policy.duplicateCheck, exclude: [app?.id], cleared: oldEvidence.sameTitleCleared ?? [] }) : [];
+      if (twins.length && explicit) value = { ...value, sameTitleCleared: twins };
+      else if (twins.length) {
+        value = { ...value, decision: 'unclear', code: SAME_TITLE_HOLD, sameTitleOf: twins, nextAction: 'user_review', holdFactIds: [],
+          question: `Same company and title as submitted application ${twins.join(', ')}: apply only if this is a different role (review resolve --result ok), else skip.` };
+      }
     }
     const capped = !duplicate && (value.decision === 'eligible' || LIMIT_CODES.includes(value.code))
       && evaluateLimits(posting.company, { policy, now, db, program: value.program, exclude: app?.id ?? null });
@@ -332,6 +342,8 @@ export function deliver(db, { postingId, verdict, fence, now, policy = {}, fresh
     if (value.modelDecision) evidence.modelDecision = value.modelDecision;
     else delete evidence.modelDecision;
     if (value.jev) evidence.jev = value.jev;
+    if (value.sameTitleCleared) evidence.sameTitleCleared = [...new Set([...(oldEvidence.sameTitleCleared ?? []), ...value.sameTitleCleared])];
+    if (value.sameTitleOf) evidence.sameTitleOf = value.sameTitleOf; else delete evidence.sameTitleOf;
     const userHold = held && !['unavailable','quota_full','quota_reconciliation'].includes(value.code);
     // Suspected-duplicate flags are recomputed at each delivery that checks them (a duplicateCheck block present).
     const recheck = Boolean(policy.duplicateCheck);

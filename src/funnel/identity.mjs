@@ -13,7 +13,9 @@ const parseUrl = (value) => {
 export function canonicalUrl(value) {
   const url = parseUrl(value);
   if (!url) return null;
-  const query = new URLSearchParams([...url.searchParams].filter(([key]) => !/^(?:utm_.*|gh_src|ref|source|src|lever-source|lever-origin|iis|iisn|icims|trk)$/i.test(key)));
+  // `domain` only picks the tenant of an Eightfold careers site (careers.qualcomm.com/careers/job/<pid>?domain=qualcomm.com):
+  // the same posting is linked with and without it (2026-11-30, Qualcomm [redacted]).
+  const query = new URLSearchParams([...url.searchParams].filter(([key]) => !/^(?:utm_.*|gh_src|ref|source|src|lever-source|lever-origin|iis|iisn|icims|trk|domain)$/i.test(key)));
   query.sort();
   return `${url.host.toLowerCase().replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${query.size ? `?${query}` : ''}${url.hash.startsWith('#/') ? url.hash : ''}`;
 }
@@ -97,7 +99,11 @@ export function aliasesFor(record, { companyAliases, jobIdFormats } = {}) {
   }
   if (req) add('req', `req:${req.provider}:${req.tenant || '-'}:${req.id}`);
   const company = companyKey(record.company ?? '', companyAliases);
-  const ids = [req?.id, record.requisitionId, record.externalId, configuredJobId(record.url, jobIdFormats)].filter((id) => id != null && id !== '' && !String(id).startsWith('posting:'));
+  // employerIds: the employer's own requisition/job ids a fetcher read from the ATS (SmartRecruiters refNumber and
+  // jobId, Eightfold display_job_id/ats_job_id). They identify the role within its company like a URL job id.
+  const employerIds = Array.isArray(record.employerIds) ? record.employerIds : [];
+  const ids = [req?.id, record.requisitionId, record.externalId, configuredJobId(record.url, jobIdFormats), ...employerIds]
+    .filter((id) => id != null && id !== '' && !String(id).startsWith('posting:'));
   for (const id of ids) {
     const normalized = req?.provider === 'generic' && id === req.id ? id : shaped(String(id));
     add('company_req', `company_req:${company}:${normalized}`);
@@ -431,24 +437,48 @@ function submissionKeys(record, identity = {}) {
 }
 
 const SUBMITTED_SQL = `status IN (${SUBMITTED_STATUSES.map(() => '?').join(',')}) OR COALESCE(applied_at,'')<>''`;
+// Company requisition ids of a posting (and the postings merged into it) beyond its URL: its stored company_req aliases
+// and the ids its identity-checked snapshots carry (fetch result requisitionId and employerIds). An id another posting
+// already owns is not stored as an alias here, so the snapshots are read too.
+function storedCompanyReqs(db, postingId, identity = {}) {
+  if (!postingId) return [];
+  const members = `WITH RECURSIVE members(id) AS (SELECT ? UNION SELECT p.id FROM postings p JOIN members m ON p.merged_into=m.id)`;
+  const keys = db.prepare(`${members} SELECT alias FROM posting_aliases WHERE posting_id IN (SELECT id FROM members) AND kind='company_req'`).all(postingId).map((row) => row.alias);
+  const company = db.prepare('SELECT company FROM postings WHERE id=?').get(postingId)?.company;
+  for (const row of db.prepare(`${members} SELECT fields_json FROM snapshots WHERE posting_id IN (SELECT id FROM members) AND identity_ok=1`).all(postingId)) {
+    let fields = {};
+    try { fields = JSON.parse(row.fields_json || '{}') ?? {}; } catch { fields = {}; }
+    const employerIds = Array.isArray(fields.employerIds) ? fields.employerIds : [];
+    if (!employerIds.length) continue;
+    keys.push(...aliasesFor({ company, employerIds }, { companyAliases: identity.companyAliases }).filter((item) => item.kind === 'company_req').map((item) => item.alias));
+  }
+  return keys;
+}
 export function submittedApplicationIndex(db, { companyAliases, jobIdFormats } = {}) {
   const identities = new Map();
   const apps = db.prepare(`SELECT * FROM applications WHERE ${SUBMITTED_SQL} ORDER BY created_at,id`).all(...SUBMITTED_STATUSES);
+  const postingsOf = db.prepare('SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL');
   for (const app of apps) {
-    for (const key of submissionKeys(applicationRecord(app), { companyAliases, jobIdFormats })) if (!identities.has(key)) identities.set(key, app.id);
+    const keys = submissionKeys(applicationRecord(app), { companyAliases, jobIdFormats });
+    // 2026-11-30 (AECOM [redacted]): a submitted role's employer requisition id read at fetch time counts too, also
+    // for an application row that has no job_url.
+    for (const posting of postingsOf.all(app.id)) keys.push(...storedCompanyReqs(db, posting.id, { companyAliases, jobIdFormats }));
+    for (const key of keys) if (!identities.has(key)) identities.set(key, app.id);
   }
   return { identities };
 }
 
-// Keys of a record that would identify it against submitted applications (confirmed keys only).
-export function submittedKeysOf(record, identity = {}) {
+// Keys of a record that would identify it against submitted applications (confirmed keys only). A postings row
+// (it has an id and a canonical_url) adds the company requisition ids stored on it.
+export function submittedKeysOf(record, identity = {}, db = null) {
+  const stored = db && record.id && record.canonical_url !== undefined ? storedCompanyReqs(db, record.id, identity) : [];
   if (!record.url && record.canonical_url) record = { ...record, url: /^https?:/.test(record.canonical_url) ? record.canonical_url : `https://${record.canonical_url}` };
-  return submissionKeys(record, identity);
+  return [...new Set([...submissionKeys(record, identity), ...stored])];
 }
 
 export function submittedDuplicate(db, record, { companyAliases, jobIdFormats, index } = {}) {
   index ??= submittedApplicationIndex(db, { companyAliases, jobIdFormats });
-  const key = submittedKeysOf(record, { companyAliases, jobIdFormats }).find((item) => index.identities.has(item));
+  const key = submittedKeysOf(record, { companyAliases, jobIdFormats }, db).find((item) => index.identities.has(item));
   return key ? { applicationId: index.identities.get(key), match: 'same_requisition' } : null;
 }
 
@@ -512,6 +542,30 @@ export function suspectedDuplicates(db, record, { identityOptions = {}, duplicat
     if (similarity > 0 && similarity >= threshold) result.push({ applicationId: app.id, status: app.status, similarity: Math.round(similarity * 1000) / 1000 });
   }
   return result.sort((a, b) => b.similarity - a.similarity || String(a.applicationId).localeCompare(String(b.applicationId)));
+}
+// 2026-11-30 (Qualcomm, Amgen [redacted], AECOM): a suspect whose normalised title is the same as a submitted
+// application's (flagSimilarity 1 with the configured noise words, and no conflicting year) is not queued: delivery
+// holds it for review (code SAME_TITLE_HOLD) until the user resolves it. It is never withdrawn or merged on the title
+// alone (root cause 5 of plan 2026-11-10 stands). A year in both titles must be the same year.
+export const SAME_TITLE_HOLD = 'same_title_submitted';
+const yearsOf = (title) => new Set([...titleTokens(title)].filter((token) => /^(?:19|20)\d\d$/.test(token)));
+export function sameProgramTitle(left, right, { noise = [], companies = [] } = {}) {
+  if (flagSimilarity(left, right, { noise, companies }) < 1) return false;
+  const a = yearsOf(left); const b = yearsOf(right);
+  return !a.size || !b.size || sameSet(a, b);
+}
+// Submitted applications with the same company and normalised title as `record` ({ company, title }), minus
+// `cleared` (ids the user already resolved as a different role). [] without a duplicateCheck block.
+export function sameTitleSubmitted(db, record, { identityOptions = {}, duplicateCheck, index, exclude = [], cleared = [] } = {}) {
+  if (!duplicateCheck) return [];
+  const companyAliases = identityOptions.companyAliases;
+  const key = companyKey(record.company ?? '', companyAliases);
+  if (!key || !record.title) return [];
+  index ??= suspectIndex(db, { companyAliases });
+  const skip = new Set([...exclude, ...cleared].filter(Boolean));
+  const noise = duplicateCheck.flagTitleNoiseWords ?? [];
+  return (index.byCompany.get(key) ?? []).filter((app) => app.submitted && !skip.has(app.id)
+    && sameProgramTitle(record.title, app.role, { noise, companies: [record.company ?? '', app.company ?? ''] })).map((app) => app.id);
 }
 export const SUSPECTED_FLAG = 'suspected_duplicate:';
 export const suspectedFlags = (list) => list.map((item) => `${SUSPECTED_FLAG}${item.applicationId}`);

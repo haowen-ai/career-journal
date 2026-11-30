@@ -148,7 +148,7 @@ export function canonicalUrl(value) {
   const url = parseUrl(value);
   if (!url) return null;
   const host = url.hostname.toLowerCase().replace(/^www\./, '');
-  const kept = [...url.searchParams].filter(([key]) => !/^(utm_|ref$|source$|src$|gh_src$|lever-source|lever-origin)/i.test(key))
+  const kept = [...url.searchParams].filter(([key]) => !/^(utm_|ref$|source$|src$|gh_src$|lever-source|lever-origin|domain$)/i.test(key))
     .sort(([left], [right]) => left.localeCompare(right));
   const query = kept.length ? `?${new URLSearchParams(kept).toString()}` : '';
   return `${host}${url.pathname.replace(/\/+$/, '')}${query}`.toLowerCase();
