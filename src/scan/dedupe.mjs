@@ -22,7 +22,7 @@ function plainCompanyKey(name) {
 
 // companyKey runs several times per scanned row (exclusions, sizes, candidates), so both of its parts are cached: the
 // key of a name string, and the alias table of an alias map. A cached table is reused only while the map still holds
-// exactly the entries it was built from (checked on every call unless the map is frozen), so an edited map is rebuilt.
+// exactly the entries it was built from (checked on every call until the map is seen frozen), so an edited map is rebuilt.
 const KEY_CACHE_LIMIT = 50_000;
 const plainKeys = new Map();
 function cachedPlainKey(name) {
@@ -42,15 +42,17 @@ const EMPTY_TABLE = Object.freeze({});
 function aliasTableOf(aliases) {
   if (!aliases || typeof aliases !== 'object') return buildAliasTable(Object.entries(aliases ?? {}));
   const cached = aliasTables.get(aliases);
-  // A frozen map cannot have changed since its table was built.
-  if (cached && Object.isFrozen(aliases)) return cached.table;
+  // Checked against the map once after it was frozen; from then on it cannot change.
+  if (cached?.frozen) return cached.table;
   const entries = Object.entries(aliases);
   if (!entries.length) return EMPTY_TABLE;
-  if (cached && cached.entries.length === entries.length
-    && cached.entries.every(([alias, canonical], index) => entries[index][0] === alias && entries[index][1] === canonical)) return cached.table;
-  const table = buildAliasTable(entries);
-  aliasTables.set(aliases, { entries, table });
-  return table;
+  const same = cached && cached.entries.length === entries.length
+    && cached.entries.every(([alias, canonical], index) => entries[index][0] === alias && entries[index][1] === canonical);
+  const current = same ? cached : { entries, table: buildAliasTable(entries) };
+  // Read after the comparison: a map frozen between two calls is validated by this call before it is trusted.
+  current.frozen = Object.isFrozen(aliases);
+  if (current !== cached) aliasTables.set(aliases, current);
+  return current.table;
 }
 
 export function companyKey(name, aliases = {}) {

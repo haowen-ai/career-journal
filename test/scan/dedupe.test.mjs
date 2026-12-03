@@ -53,6 +53,18 @@ test('cached company keys follow an alias map that is edited after first use', (
   assert.equal(companyKey(undefined), '');
 });
 
+test('an alias map edited and then frozen after its first use is read as frozen, not as cached', () => {
+  const edited = { Acme: 'Alpha', Other: 'Omega' };
+  assert.equal(companyKey('Acme', edited), 'alpha');
+  edited.Acme = 'Beta';
+  delete edited.Other;
+  Object.freeze(edited);
+  assert.equal(companyKey('Acme', edited), 'beta');
+  assert.equal(companyKey('Other', edited), 'other');
+  assert.equal(companyKey('Acme', edited), 'beta');
+  assert.equal(companyKey('Other', edited), 'other');
+});
+
 test('title tokens are a fresh set per call; cached comparisons stay the same', () => {
   const tokens = titleTokens('Data Science Intern - Global Decision Science');
   tokens.add('mutated');
