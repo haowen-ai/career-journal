@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { scanThroughputGroups } from './throughput-groups.mjs';
 import { backup } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -227,7 +228,7 @@ export async function runScan(options) {
       advanceWatermarks(db, { runId, startedAt: now, sources, ingested: ingestedLists });
       // Plan 2026-11-18 item 8. collectMs includes the ingest of entries stored while others were still being fetched.
       const throughput = { collectMs, ingestMs: Math.round(ingest.reduce((sum, item) => sum + (item.elapsedMs ?? 0), 0)), totalMs: Date.now() - started,
-        ...(collected.providerStats ? { providers: collected.providerStats } : {}) };
+        groups: scanThroughputGroups(reported), ...(collected.providerStats ? { providers: collected.providerStats } : {}) };
       const summary = { runId, status, dryRun: false, sources, alerts, counts, ingest, throughput, ...(warnings.length ? { warnings } : {}) };
       db.prepare("UPDATE runs SET status=?,heartbeat_at=?,finished_at=?,receipt_json=? WHERE run_id=? AND owner=? AND status='running'").run(status, finishedAt, finishedAt, redact(JSON.stringify(summary)), runId, owner);
       db.exec('COMMIT');
