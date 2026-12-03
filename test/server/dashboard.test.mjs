@@ -9,7 +9,7 @@ import { createServer } from '../../src/server/app.mjs';
 import { FIT_FILTERS, ROLE_SORTS, STAT_FILTERS } from '../../web/dashboard-model.js';
 
 test('serves the bilingual career-journal dashboard shell and rejects path traversal', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-dashboard-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-dashboard-'));
   await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
   const context = await openHomeDatabase(home);
   const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.resolve('web') });

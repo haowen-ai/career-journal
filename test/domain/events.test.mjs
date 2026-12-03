@@ -7,8 +7,8 @@ import { openDatabase, migrate } from '../../src/storage/database.mjs';
 import { recordEvent } from '../../src/domain/events.mjs';
 
 async function fixture(run) {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-event-'));
-  const db = openDatabase(path.join(home, 'jobops.db'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-event-'));
+  const db = openDatabase(path.join(home, 'career-journal.db'));
   migrate(db);
   db.prepare(`INSERT INTO applications (id, company, role, status, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?)`)

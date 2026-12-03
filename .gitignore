@@ -1,6 +1,5 @@
 .worktrees/
 .superpowers/
-.jobops/
 .env
 .env.*
 !.env.example

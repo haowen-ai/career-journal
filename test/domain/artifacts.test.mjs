@@ -7,8 +7,8 @@ import { openDatabase, migrate } from '../../src/storage/database.mjs';
 import { archiveArtifact } from '../../src/domain/artifacts.mjs';
 
 test('keeps drafts separate and requires explicit submitted confirmation', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-artifact-'));
-  const db = openDatabase(path.join(home, 'jobops.db'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-artifact-'));
+  const db = openDatabase(path.join(home, 'career-journal.db'));
   migrate(db);
   db.prepare('INSERT INTO applications (id, company, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run('acme-role', 'Acme', 'Analyst', 'prepared', '2026-09-19T00:00:00Z', '2026-09-19T00:00:00Z');

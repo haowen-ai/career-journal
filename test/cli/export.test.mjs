@@ -9,7 +9,7 @@ import { createRuntime } from '../../src/runtime/create-runtime.mjs';
 import { memoryIO } from '../../test-utils/helpers.mjs';
 
 test('exports stable JSON, Markdown, and CSV without secret references', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-export-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-export-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' }, model: { provider: 'openai-compatible', secretRef: 'env:MODEL_SECRET' } });
     const runtime = createRuntime({ root: process.cwd(), version: '0.1.0-alpha.1' });

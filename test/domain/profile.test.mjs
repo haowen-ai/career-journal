@@ -190,12 +190,6 @@ test('readProfile returns null for a new workspace without creating anything', a
   assert.equal(answersPath(home), path.join(home, '.career-journal', 'profile', 'answers.md'));
 }));
 
-test('profile files follow an existing legacy workspace directory', async () => withHome(async (home) => {
-  await mkdir(path.join(home, '.jobops'), { recursive: true });
-  await writeFile(path.join(home, '.jobops', 'config.json'), '{}\n');
-  assert.equal(profilePath(home), path.join(home, '.jobops', 'profile', 'profile.json'));
-}));
-
 test('writeProfile writes atomically with owner-only permissions and keeps the old file on invalid input', async () => withHome(async (home) => {
   const stored = await writeProfile(home, completeProfile(), { now: '2026-10-01T12:00:00.000Z' });
   assert.equal(stored.updatedAt, '2026-10-01T12:00:00.000Z');

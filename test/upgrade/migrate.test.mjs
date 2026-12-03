@@ -16,15 +16,13 @@ async function withHome(run) {
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }
 
-async function createLegacyConfig(home) {
-  const directory = path.join(home, '.jobops');
+async function createWorkspaceConfig(home) {
+  const directory = path.join(home, '.career-journal');
   await mkdir(directory, { recursive: true });
   const config = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  config.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
   config.email.setupState = 'skipped';
-  config.careerOps.entrypoint = 'jobops-adapter.mjs';
   await writeFile(path.join(directory, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
-  return path.join(directory, 'jobops.db');
+  return path.join(directory, 'career-journal.db');
 }
 
 test('dry-run reports migrations without creating a database', async () => withHome(async (home) => {
@@ -59,8 +57,8 @@ test('migration apply is idempotent', async () => withHome(async (home) => {
   assert.deepEqual((await migrateHome(home)).applied, []);
 }));
 
-test('migration upgrades and preserves an alpha.5 legacy database in place', async () => withHome(async (home) => {
-  const database = await createLegacyConfig(home);
+test('migration upgrades and preserves a schema-1 database in place', async () => withHome(async (home) => {
+  const database = await createWorkspaceConfig(home);
   const db = openDatabase(database);
   assert.deepEqual(migrate(db, { migrations: [schemaMigrations[0]] }).applied, [1]);
   db.prepare("INSERT INTO applications (id, company, role, status, created_at, updated_at) VALUES ('legacy', 'Legacy Co', 'Role', 'lead', '2026-01-01', '2026-01-01')").run();
@@ -75,7 +73,6 @@ test('migration upgrades and preserves an alpha.5 legacy database in place', asy
   assert.ok(reopened.prepare('PRAGMA table_info(email_accounts)').all().some((column) => column.name === 'config_json'));
   assert.equal(reopened.prepare("SELECT COUNT(*) count FROM application_tasks WHERE application_id = 'legacy'").get().count, 0);
   reopened.close();
-  await assert.rejects(() => stat(path.join(home, '.career-journal', 'career-journal.db')), { code: 'ENOENT' });
 }));
 
 test('failed migration restores the exact pre-migration database', async () => withHome(async (home) => {

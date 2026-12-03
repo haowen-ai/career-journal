@@ -23,8 +23,8 @@ test('prefers Message-ID and otherwise uses a stable content fingerprint', () =>
 });
 
 test('deduplicates EML, redacts auth links, and creates a pending event without final status', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-eml-'));
-  const db = openDatabase(path.join(home, 'jobops.db')); migrate(db);
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-eml-'));
+  const db = openDatabase(path.join(home, 'career-journal.db')); migrate(db);
   configureEmailAccount(db, { provider: 'manual-eml', address: 'candidate@example.test' });
   db.prepare('INSERT INTO applications (id, company, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run('acme-role', 'Acme', 'Analyst', 'applied', '2026-09-19T00:00:00Z', '2026-09-19T00:00:00Z');
@@ -45,7 +45,7 @@ test('deduplicates EML, redacts auth links, and creates a pending event without 
 });
 
 test('same Message-ID with changed content is a conflict and decision plus event stay atomic', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-eml-conflict-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-eml-conflict-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
     const context = await openHomeDatabase(home);
@@ -64,7 +64,7 @@ test('same Message-ID with changed content is a conflict and decision plus event
 });
 
 test('ambiguous email uses Jev and persists its engine without calling a generic LLM', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-eml-router-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-eml-router-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
     const context = await openHomeDatabase(home);

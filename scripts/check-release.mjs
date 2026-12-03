@@ -165,7 +165,7 @@ export async function checkRelease(root) {
     const repositoryUrl = packageJson.repository?.url;
     const identityOk = packageJson.name === '@haowen-ai/career-journal'
       && packageJson.bin?.['career-journal'] === 'bin/career-journal.mjs'
-      && packageJson.bin?.jobops === 'bin/jobops.mjs'
+      && Object.keys(packageJson.bin ?? {}).join() === 'career-journal'
       && repositoryUrl === 'https://github.com/haowen-ai/career-journal.git'
       && /^name: career-journal$/m.test(skill)
       && /https:\/\/github\.com\/haowen-ai\/career-journal/.test(englishReadme)

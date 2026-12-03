@@ -18,11 +18,9 @@ backup_dir="$scratch/backup"
 git clone --quiet --no-hardlinks "$source_repo" "$checkout"
 git -C "$checkout" checkout --quiet "$source_ref"
 cli="$checkout/bin/career-journal.mjs"
-legacy_cli="$checkout/bin/jobops.mjs"
 
 "$node_bin" "$cli" setup --home "$data_home" --timezone UTC --email-provider host --email-address candidate@school.edu --email-connector gmail
 test -f "$data_home/.career-journal/config.json"
-test ! -e "$data_home/.jobops/config.json"
 "$node_bin" -e "const fs=require('node:fs');const c=JSON.parse(fs.readFileSync(process.argv[1]));if(c.data.database!=='.career-journal/career-journal.db'||c.careerOps.entrypoint!=='career-journal-adapter.mjs'||c.email.setupState!=='pending-verification'||c.automation.setupState!=='pending-registration')process.exit(1)" "$data_home/.career-journal/config.json"
 for task in mail-sync deadline-review; do
   "$node_bin" "$cli" automation register-external --home "$data_home" --task "$task" --driver codex --external-id "smoke-$task" >/dev/null
@@ -44,7 +42,7 @@ grep -q '^FAIL email:' "$scratch/doctor.txt"
 grep -q '^FAIL automation:' "$scratch/doctor.txt"
 "$node_bin" -e "const fs=require('node:fs');const c=JSON.parse(fs.readFileSync(process.argv[1]));if(c.email.setupState!=='pending-verification'||c.automation.setupState!=='pending-registration')process.exit(1)" "$data_home/.career-journal/config.json"
 "$node_bin" "$cli" automation run --home "$data_home" --task deadline-review --dry-run
-"$node_bin" "$legacy_cli" --version >/dev/null
+"$node_bin" "$cli" --version >/dev/null
 
 server_log="$scratch/server.log"
 "$node_bin" "$cli" start --home "$data_home" --port 0 >"$server_log" 2>&1 &

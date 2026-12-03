@@ -218,7 +218,7 @@ Role scans and assisted applying read a private profile that the Agent builds th
 
 ### Profile and answers sheet
 
-- `<home>/.career-journal/profile/profile.json` holds the structured answers from rounds 1, 2, and 4. A workspace upgraded from v0.1.0-alpha.5 or earlier keeps the same files under `.jobops/profile/`
+- `<home>/.career-journal/profile/profile.json` holds the structured answers from rounds 1, 2, and 4
 - `<home>/.career-journal/profile/answers.md` holds the form answers from round 3 and every new question answered while applying, appended under `## Learned while applying` with the date and source
 - Resumes and transcripts are referenced by path, not copied. Both files are owner-only (`0600`, directory `0700`), stay on your computer, and never belong in a Git repository. Blank templates are in `config/profile.template.json` and `config/answers.template.md`
 
@@ -386,11 +386,9 @@ career-journal migrate --home ~/job-search --apply
 
 Back up before an upgrade, pull a tagged release, run `career-journal update --check`, and apply only the reported migration. The default backup preserves the artifact index and hashes, not the original files. To uninstall from Codex, remove the one shared heartbeat that carries both times; with an OS scheduler, remove the corresponding external jobs. Then run `career-journal automation uninstall` for prepared definitions, preserve or export the selected data home, and delete the cloned repository. Delete the data home only when you also want to remove all local records and archived artifacts.
 
-### Compatibility with v0.1.0-alpha.5 and earlier
+### Upgrading from 2.x to 3.0
 
-The legacy `jobops` CLI, `.jobops/` data directory, `jobops-adapter.mjs` bridge name, and related scheduler identifiers are recognized only to upgrade installations created by v0.1.0-alpha.5 or earlier. A legacy config that explicitly names `jobops-adapter.mjs` remains supported; a new config never falls back to that bridge automatically. New installations and integrations must use `career-journal`, `.career-journal/`, `career-journal-adapter.mjs`, and CAREER JOURNAL scheduler identifiers.
-
-Legacy automation rows keep their existing `jobops-*`, `io.job-search-ops.*`, and `JobSearchOps-*` identities when definitions are regenerated, so installing an upgrade does not create a parallel OS task. Because scheduler definitions contain the clone's absolute path, unload the existing registration, run `career-journal automation install` after moving or renaming the clone, and reload the regenerated definition under the same legacy identity. On Linux, replace the existing `jobops-*` crontab line with the regenerated line. `automation uninstall` removes prepared legacy and current files but does not unload an OS registration.
+3.0 removes the `jobops` command, `.jobops/` workspaces, and the `jobops-*` scheduler identities kept for v0.1.0-alpha.5 and earlier. A 2.x workspace in `.career-journal/` upgrades in place; follow the 3.0.0 upgrade notes in [`releases/CHANGELOG.md`](releases/CHANGELOG.md).
 
 ## Architecture
 

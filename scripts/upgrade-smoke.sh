@@ -1,4 +1,6 @@
 #!/bin/sh
+# Upgrade smoke from a supported release (2.x, e.g. the 2.2.0 commit) to the target ref:
+# records, events, artifacts, provider references and automation identities must survive.
 set -eu
 
 source_repo=${1:?"usage: upgrade-smoke.sh <repository-url-or-path> <from-ref> <to-ref>"}
@@ -14,18 +16,13 @@ backup_dir="$scratch/pre-upgrade-backup"
 git clone --quiet --no-hardlinks "$source_repo" "$checkout"
 to_commit=$(git -C "$checkout" rev-parse "$to_ref")
 git -C "$checkout" checkout --quiet "$from_ref"
-if test -f "$checkout/bin/career-journal.mjs"; then
-  source_cli="$checkout/bin/career-journal.mjs"
-  "$node_bin" "$source_cli" setup --home "$data_home" --timezone UTC --email-provider host --email-address candidate@school.edu --email-connector upgrade-smoke
-else
-  source_cli="$checkout/bin/jobops.mjs"
-  "$node_bin" "$source_cli" setup --home "$data_home" --timezone UTC --skip-email
+source_cli="$checkout/bin/career-journal.mjs"
+if ! test -f "$source_cli"; then
+  echo "from-ref $from_ref has no bin/career-journal.mjs; only 2.x and later are supported upgrade sources" >&2
+  exit 1
 fi
-if test -f "$data_home/.career-journal/config.json"; then
-  config_path="$data_home/.career-journal/config.json"
-else
-  config_path="$data_home/.jobops/config.json"
-fi
+"$node_bin" "$source_cli" setup --home "$data_home" --timezone UTC --email-provider host --email-address candidate@school.edu --email-connector upgrade-smoke
+config_path="$data_home/.career-journal/config.json"
 "$node_bin" "$source_cli" application add --home "$data_home" --company UpgradeCo --role PreservedRole
 "$node_bin" "$source_cli" event record --home "$data_home" --id upgradeco-preservedrole --event-id upgrade-event --type application_update --title Received --observed-at 2026-09-19T01:00:00Z --recorded-at 2026-09-19T02:00:00Z
 printf 'draft artifact\n' >"$scratch/resume.txt"
@@ -37,12 +34,11 @@ automation_id=$("$node_bin" -e "const fs=require('node:fs');const rows=JSON.pars
 
 git -C "$checkout" checkout --quiet "$to_commit"
 primary_cli="$checkout/bin/career-journal.mjs"
-legacy_cli="$checkout/bin/jobops.mjs"
 "$node_bin" "$primary_cli" update --check
-"$node_bin" "$legacy_cli" --version >/dev/null
+"$node_bin" "$primary_cli" --version >/dev/null
 test -f "$config_path"
 "$node_bin" "$primary_cli" backup create --home "$data_home" --output "$backup_dir"
-test -f "$backup_dir/career-journal.db" || test -f "$backup_dir/jobops.db"
+test -f "$backup_dir/career-journal.db"
 test -f "$backup_dir/artifacts-index.json"
 test ! -d "$backup_dir/artifacts"
 "$node_bin" -e "const fs=require('node:fs');const rows=JSON.parse(fs.readFileSync(process.argv[1]));if(rows.length!==1||rows[0].applicationId!=='upgradeco-preservedrole'||rows[0].fileName!=='resume.txt'||!rows[0].sha256)process.exit(1)" "$backup_dir/artifacts-index.json"
@@ -52,7 +48,6 @@ test ! -d "$backup_dir/artifacts"
 grep -q 'UpgradeCo' "$scratch/application.json"
 grep -q 'upgrade-event' "$scratch/application.json"
 grep -q 'resume.txt' "$scratch/application.json"
-"$node_bin" "$legacy_cli" application show --home "$data_home" --id upgradeco-preservedrole >/dev/null
 "$node_bin" "$primary_cli" automation configure --home "$data_home" --task local-backup --time 22:45 --timezone UTC --enabled
 "$node_bin" "$primary_cli" automation run --home "$data_home" --task local-backup --dry-run >/dev/null
 "$node_bin" "$primary_cli" automation run --home "$data_home" --id "$automation_id" --dry-run >/dev/null

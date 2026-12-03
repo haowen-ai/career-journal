@@ -6,9 +6,9 @@ import path from 'node:path';
 import { openDatabase, migrate, schemaMigrations } from '../../src/storage/database.mjs';
 
 test('dry run plans schema versions 1 through 8 without writing', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-db-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-db-'));
   try {
-    const db = openDatabase(path.join(home, 'jobops.db'));
+    const db = openDatabase(path.join(home, 'career-journal.db'));
     assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     assert.throws(() => db.prepare('SELECT * FROM applications').all(), /no such table/);
     assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -22,8 +22,8 @@ test('dry run plans schema versions 1 through 8 without writing', async () => {
 });
 
 async function withDatabase(run) {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-db-'));
-  const db = openDatabase(path.join(home, 'jobops.db'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-db-'));
+  const db = openDatabase(path.join(home, 'career-journal.db'));
   try { await run(db); } finally { db.close(); await rm(home, { recursive: true, force: true }); }
 }
 

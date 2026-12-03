@@ -11,13 +11,11 @@ import { archiveArtifact } from '../../src/domain/artifacts.mjs';
 import { defaultConfig } from '../../src/config/defaults.mjs';
 import { loadConfig, saveConfig } from '../../src/config/store.mjs';
 
-async function createLegacyHome(home, { model, jev } = {}) {
-  const directory = path.join(home, '.jobops');
+async function createWorkspaceHome(home, { model, jev } = {}) {
+  const directory = path.join(home, '.career-journal');
   await mkdir(directory, { recursive: true });
   const config = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  config.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
   config.email.setupState = 'skipped';
-  config.careerOps.entrypoint = 'jobops-adapter.mjs';
   if (model) config.model = { ...config.model, ...model };
   if (jev) config.jev = { ...config.jev, ...jev };
   await writeFile(path.join(directory, 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
@@ -254,30 +252,30 @@ test('backup clears mailbox execution and verification health only in the copied
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('backup preserves a legacy workspace, provider references, artifact index, and jobops automation IDs', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'career-journal-backup-legacy-'));
+test('backup preserves provider references, the artifact index, and automation IDs', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'career-journal-backup-workspace-'));
   const home = path.join(root, 'home');
   const output = path.join(root, 'backup');
   try {
-    await createLegacyHome(home, {
+    await createWorkspaceHome(home, {
       model: { provider: 'openai-compatible', baseUrl: 'https://example.test/v1', model: 'test-model', secretRef: 'env:MODEL_KEY' },
       jev: { accessState: 'enabled', secretRef: 'env:JEV_KEY', mode: 'shadow' },
     });
     const context = await openHomeDatabase(home);
     createApplication(context.db, { company: 'Example', role: 'Engineer' });
-    const artifactDir = path.join(home, '.jobops', 'artifacts', 'example-engineer');
+    const artifactDir = path.join(home, '.career-journal', 'artifacts', 'example-engineer');
     await mkdir(artifactDir, { recursive: true });
     await writeFile(path.join(artifactDir, 'resume.txt'), 'artifact');
-    context.db.prepare("INSERT INTO automations (id, task_type, enabled, timezone, schedule, notification_policy, config_json) VALUES ('jobops-local-backup','local-backup',1,'UTC','23:00','actionable','{}')").run();
+    context.db.prepare("INSERT INTO automations (id, task_type, enabled, timezone, schedule, notification_policy, config_json) VALUES ('career-journal-local-backup','local-backup',1,'UTC','23:00','actionable','{}')").run();
     context.db.close();
     await createBackup(home, output);
     const backupConfig = JSON.parse(await readFile(path.join(output, 'config.json'), 'utf8'));
     assert.equal(backupConfig.model.secretRef, 'env:MODEL_KEY');
     assert.equal(backupConfig.jev.secretRef, 'env:JEV_KEY');
     const { openDatabase } = await import('../../src/storage/database.mjs');
-    const backupDb = openDatabase(path.join(output, 'jobops.db'));
+    const backupDb = openDatabase(path.join(output, 'career-journal.db'));
     assert.equal(backupDb.prepare('SELECT company FROM applications').get().company, 'Example');
-    assert.equal(backupDb.prepare('SELECT id FROM automations').get().id, 'jobops-local-backup');
+    assert.equal(backupDb.prepare('SELECT id FROM automations').get().id, 'career-journal-local-backup');
     backupDb.close();
     await assert.rejects(() => readFile(path.join(output, 'artifacts', 'example-engineer', 'resume.txt'), 'utf8'), { code: 'ENOENT' });
     assert.deepEqual(JSON.parse(await readFile(path.join(output, 'artifacts-index.json'), 'utf8')), []);

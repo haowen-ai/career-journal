@@ -14,7 +14,7 @@ import { verifyQueuedRole } from '../../src/commands/queue.mjs';
 import { handleApi } from '../../src/server/routes.mjs';
 
 async function withServer(run, serverOptions = {}) {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-server-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-server-'));
   await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
   const context = await openHomeDatabase(home);
   const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.resolve('web'), ...serverOptions });

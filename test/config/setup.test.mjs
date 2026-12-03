@@ -14,7 +14,7 @@ import { listTasks, markTaskRegistration, upsertTask } from '../../src/automatio
 import { openDatabase, migrate, schemaMigrations } from '../../src/storage/database.mjs';
 
 async function withHome(run) {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-setup-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-setup-'));
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }
 
@@ -34,47 +34,19 @@ test('new workspaces use the CAREER JOURNAL data directory and database name', a
   assert.equal(result.config.careerOps.entrypoint, 'career-journal-adapter.mjs');
 }));
 
-test('existing .jobops workspaces remain readable for upgrades', async () => withHome(async (home) => {
-  const legacyDirectory = path.join(home, '.jobops');
-  await mkdir(legacyDirectory, { recursive: true });
-  const legacy = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  legacy.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-  legacy.careerOps.entrypoint = 'jobops-adapter.mjs';
-  await writeFile(path.join(legacyDirectory, 'config.json'), `${JSON.stringify(legacy)}\n`);
-  assert.equal(configPath(home), path.join(legacyDirectory, 'config.json'));
-  assert.equal((await loadConfig(home)).data.database, '.jobops/jobops.db');
-  await setup(home, { timezone: 'America/New_York' });
-  assert.equal((await loadConfig(home)).timezone, 'America/New_York');
-  await assert.rejects(() => access(path.join(home, '.career-journal', 'config.json')), { code: 'ENOENT' });
-}));
+test('a pre-1.0 .jobops workspace is refused instead of replaced by a new empty workspace', async () => withHome(async (home) => {
+  const oldDirectory = path.join(home, '.jobops');
+  await mkdir(oldDirectory, { recursive: true });
+  await writeFile(path.join(oldDirectory, 'config.json'), `${JSON.stringify(defaultConfig('2026-09-19T00:00:00Z', 'UTC'))}\n`);
 
-test('an empty primary directory does not shadow an existing legacy config', async () => withHome(async (home) => {
-  const primaryDirectory = path.join(home, '.career-journal');
-  const legacyDirectory = path.join(home, '.jobops');
-  await mkdir(primaryDirectory, { recursive: true });
-  await mkdir(legacyDirectory, { recursive: true });
-  const legacy = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  legacy.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-  legacy.careerOps.entrypoint = 'jobops-adapter.mjs';
-  await writeFile(path.join(legacyDirectory, 'config.json'), `${JSON.stringify(legacy)}\n`);
+  assert.throws(() => configPath(home), /pre-1\.0 \.jobops workspace.*3\.0\.0 upgrade notes/);
+  await assert.rejects(() => setup(home, { timezone: 'UTC', email: { mode: 'skip' } }), /pre-1\.0 \.jobops workspace/);
+  await assert.rejects(() => access(path.join(home, '.career-journal')), { code: 'ENOENT' });
 
-  assert.equal(configPath(home), path.join(legacyDirectory, 'config.json'));
-  assert.equal((await loadConfig(home)).careerOps.entrypoint, 'jobops-adapter.mjs');
-}));
-
-test('two config files fail explicitly instead of silently choosing one workspace', async () => withHome(async (home) => {
-  const primaryDirectory = path.join(home, '.career-journal');
-  const legacyDirectory = path.join(home, '.jobops');
-  await mkdir(primaryDirectory, { recursive: true });
-  await mkdir(legacyDirectory, { recursive: true });
-  const primary = defaultConfig('2026-09-19T01:00:00Z', 'America/Chicago');
-  const legacy = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  legacy.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-  legacy.careerOps.entrypoint = 'jobops-adapter.mjs';
-  await writeFile(path.join(primaryDirectory, 'config.json'), `${JSON.stringify(primary)}\n`);
-  await writeFile(path.join(legacyDirectory, 'config.json'), `${JSON.stringify(legacy)}\n`);
-
-  await assert.rejects(() => loadConfig(home), /both|conflict|multiple/i);
+  // Once a .career-journal workspace exists, a leftover .jobops directory is ignored.
+  await mkdir(path.join(home, '.career-journal'), { recursive: true });
+  await writeFile(path.join(home, '.career-journal', 'config.json'), `${JSON.stringify(defaultConfig('2026-09-19T00:00:00Z', 'UTC'))}\n`);
+  assert.equal(configPath(home), path.join(home, '.career-journal', 'config.json'));
 }));
 
 test('stores only an explicit email adapter without credentials', async () => withHome(async (home) => {
@@ -237,12 +209,10 @@ test('CLI setup refuses to present a legacy workspace without email as configure
 }));
 
 test('setup requires an explicit migration instead of mutating an old database', async () => withHome(async (home) => {
-  const legacyDirectory = path.join(home, '.jobops');
-  await mkdir(legacyDirectory, { recursive: true });
-  const legacy = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  legacy.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-  await writeFile(path.join(legacyDirectory, 'config.json'), `${JSON.stringify(legacy)}\n`);
-  const database = path.join(legacyDirectory, 'jobops.db');
+  const workspace = path.join(home, '.career-journal');
+  await mkdir(workspace, { recursive: true });
+  await writeFile(path.join(workspace, 'config.json'), `${JSON.stringify(defaultConfig('2026-09-19T00:00:00Z', 'UTC'))}\n`);
+  const database = path.join(workspace, 'career-journal.db');
   const seed = openDatabase(database);
   migrate(seed, { migrations: [schemaMigrations[0]] });
   seed.close();

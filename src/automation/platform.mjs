@@ -7,17 +7,13 @@ export function nativeSchedulerRegistration(task, platform = process.platform) {
   if (platform === 'darwin') {
     return {
       driver: 'launchd',
-      externalId: task.id.startsWith('jobops-')
-        ? `io.job-search-ops.${task.type}`
-        : `io.career-journal.${task.type}`,
+      externalId: `io.career-journal.${task.type}`,
     };
   }
   if (platform === 'win32') {
     return {
       driver: 'schtasks',
-      externalId: task.id.startsWith('jobops-')
-        ? `JobSearchOps-${task.type}`
-        : `CareerJournal-${task.type}`,
+      externalId: `CareerJournal-${task.type}`,
     };
   }
   return { driver: 'cron', externalId: task.id };

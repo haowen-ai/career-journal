@@ -18,7 +18,7 @@ export const LOCATION_SEASONS = locationSeasons;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 
-// The workspace profile, under .career-journal/ or a legacy .jobops/ workspace.
+// The workspace profile, under .career-journal/.
 export function defaultProfilePath(home) {
   return profilePath(path.resolve(home));
 }
@@ -173,8 +173,8 @@ const missingProfile = (file) => new Error(`No search profile found at ${file}. 
 
 export async function loadScanProfile(home, { path: explicitPath } = {}) {
   if (!explicitPath) {
-    // The workspace profile goes through the profile module, which finds legacy .jobops/
-    // workspaces and applies the full profile validation before the scan's own checks.
+    // The workspace profile goes through the profile module, which applies the full
+    // profile validation before the scan's own checks.
     const profile = await readProfile(path.resolve(home));
     if (!profile) throw missingProfile(defaultProfilePath(home));
     return normalizeScanProfile(profile);

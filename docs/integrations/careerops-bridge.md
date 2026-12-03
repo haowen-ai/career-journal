@@ -10,8 +10,6 @@ The configured CareerOps root must contain `career-journal-adapter.mjs`. The pin
 
 Role scans do not need that bridge. When the pinned checkout has no `career-journal-adapter.mjs`, `career-journal scan run` uses the built-in read-only bridge `src/integrations/careerops-scan-bridge.mjs` (see Read-only role scan below). It supports `scan` only.
 
-A legacy v0.1.0-alpha.5-or-earlier config that explicitly names `jobops-adapter.mjs` remains supported. New configurations do not discover or fall back to that legacy bridge; new integrations must expose `career-journal-adapter.mjs`.
-
 ## Invocation
 
 CAREER JOURNAL runs:

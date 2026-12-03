@@ -5,8 +5,7 @@
   "type": "module",
   "private": false,
   "bin": {
-    "career-journal": "bin/career-journal.mjs",
-    "jobops": "bin/jobops.mjs"
+    "career-journal": "bin/career-journal.mjs"
   },
   "scripts": {
     "test": "node --test",

@@ -25,25 +25,12 @@ function commandLineToArgvWQuote(value) {
   return `${quoted}${'\\'.repeat(backslashes * 2)}"`;
 }
 
-function configuredTask(platform, legacy = false) {
+function configuredTask(platform) {
   const db = openDatabase(':memory:');
   migrate(db);
-  let task;
-  if (legacy) {
-    db.prepare(`INSERT INTO automations
-      (id, task_type, enabled, timezone, schedule, notification_policy, config_json)
-      VALUES ('jobops-deadline-review', 'deadline-review', 1, 'America/Chicago', '20:15', 'actionable', '{}')`).run();
-    task = db.prepare('SELECT * FROM automations WHERE id = ?').get('jobops-deadline-review');
-    task = {
-      id: task.id, type: task.task_type, enabled: true, timezone: task.timezone,
-      schedule: task.schedule, accountId: null, notificationPolicy: task.notification_policy,
-      cursor: null, config: {},
-    };
-  } else {
-    task = upsertTask(db, {
-      type: 'deadline-review', enabled: true, timezone: 'America/Chicago', time: '20:15', notificationPolicy: 'actionable',
-    });
-  }
+  const task = upsertTask(db, {
+    type: 'deadline-review', enabled: true, timezone: 'America/Chicago', time: '20:15', notificationPolicy: 'actionable',
+  });
   const claimed = markTaskRegistration(db, task.id, nativeSchedulerRegistration(task, platform));
   db.close();
   return claimed;
@@ -102,23 +89,6 @@ test('Windows argument quoting and probing parser round-trip ordinary and escape
   ]) {
     assert.deepEqual(parseWindowsCommandLine(quoteWindowsArgument(value)), [value]);
   }
-});
-
-test('regenerated legacy tasks keep their stored ID and platform registration name', () => {
-  const legacyTask = configuredTask('darwin', true);
-  const launchd = renderScheduler(legacyTask, runtime, 'darwin');
-  assert.equal(launchd.fileName, 'io.job-search-ops.deadline-review.plist');
-  assert.match(launchd.content, /<string>jobops-deadline-review<\/string>/);
-
-  const windows = renderScheduler(configuredTask('win32', true), {
-    ...runtime,
-    node: 'C:\\Program Files\\node.exe',
-    cli: 'C:\\Career Journal\\bin\\career-journal.mjs',
-    home: 'C:\\Career Journal',
-  }, 'win32');
-  assert.match(windows.command.join(' '), /JobSearchOps-deadline-review/);
-  assert.match(windows.command.join(' '), /jobops-deadline-review/);
-  assert.match(windows.command.join(' '), /--external-id JobSearchOps-deadline-review/);
 });
 
 test('scheduler rendering requires a current native scheduler claim', () => {

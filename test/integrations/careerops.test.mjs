@@ -27,9 +27,9 @@ test('detects the exact pinned CareerOps version and primary bridge', async () =
   assert.equal(health.entrypoint, path.join(directory, 'career-journal-adapter.mjs'));
 }));
 
-test('a new integration does not silently fall back to the legacy jobops adapter', async () => withDirectory(async (directory) => {
+test('a new integration does not silently fall back to another adapter file', async () => withDirectory(async (directory) => {
   await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: 'career-ops', version: '1.32.0' }));
-  await writeFile(path.join(directory, 'jobops-adapter.mjs'), '');
+  await writeFile(path.join(directory, 'custom-adapter.mjs'), '');
 
   const health = await detectCareerOps({ root: directory, pinnedVersion: '1.32.0' });
 
@@ -67,27 +67,27 @@ test('constructs a bounded structured draft request and validates the result', a
   assert.equal(result.verification, 'passed');
 }));
 
-test('an existing config can still execute the explicitly named jobops adapter', async () => withDirectory(async (directory) => {
+test('a config can execute an explicitly named adapter entrypoint', async () => withDirectory(async (directory) => {
   await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: 'career-ops', version: '1.32.0' }));
-  await writeFile(path.join(directory, 'jobops-adapter.mjs'), '');
+  await writeFile(path.join(directory, 'custom-adapter.mjs'), '');
   const outputPath = path.join(directory, 'resume.pdf');
   await writeFile(outputPath, '%PDF fixture');
   let invocation;
 
-  await runCareerOps({ action: 'prepare', applicationId: 'legacy-app', materialKind: 'resume' }, {
-    root: directory, pinnedVersion: '1.32.0', entrypoint: 'jobops-adapter.mjs',
+  await runCareerOps({ action: 'prepare', applicationId: 'custom-app', materialKind: 'resume' }, {
+    root: directory, pinnedVersion: '1.32.0', entrypoint: 'custom-adapter.mjs',
   }, {
     execute: async (value) => {
       invocation = value;
       return {
         exitCode: 0,
-        stdout: JSON.stringify({ ok: true, applicationId: 'legacy-app', lifecycle: 'draft', outputPath, verification: 'passed' }),
+        stdout: JSON.stringify({ ok: true, applicationId: 'custom-app', lifecycle: 'draft', outputPath, verification: 'passed' }),
         stderr: '',
       };
     },
   });
 
-  assert.deepEqual(invocation.args, [path.join(directory, 'jobops-adapter.mjs'), 'material', 'prepare']);
+  assert.deepEqual(invocation.args, [path.join(directory, 'custom-adapter.mjs'), 'material', 'prepare']);
 }));
 
 test('does not fabricate success or accept a submitted lifecycle from the adapter', async () => withDirectory(async (directory) => {

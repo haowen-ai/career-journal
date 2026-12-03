@@ -9,7 +9,7 @@ import { createRuntime } from '../../src/runtime/create-runtime.mjs';
 import { memoryIO } from '../../test-utils/helpers.mjs';
 
 async function fixture(run) {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-cli-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-cli-'));
   await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }

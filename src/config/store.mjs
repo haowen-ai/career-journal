@@ -4,17 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { CONFIG_SCHEMA_VERSION } from './defaults.mjs';
 
+// 3.0 reads only .career-journal/. A pre-1.0 .jobops/ workspace is refused rather than
+// silently replaced by a new empty one; docs/releases/CHANGELOG.md (3.0.0) explains the move.
 export function workspaceDirectory(home) {
   const root = path.resolve(home);
   const primary = path.join(root, '.career-journal');
-  const legacy = path.join(root, '.jobops');
-  const primaryConfig = existsSync(path.join(primary, 'config.json'));
-  const legacyConfig = existsSync(path.join(legacy, 'config.json'));
-  if (primaryConfig && legacyConfig) {
-    throw new Error(`Conflicting CAREER JOURNAL workspaces found at ${primary} and ${legacy}. Keep one config.json before continuing.`);
+  if (!existsSync(path.join(primary, 'config.json')) && existsSync(path.join(root, '.jobops', 'config.json'))) {
+    throw new Error(`Found a pre-1.0 .jobops workspace at ${path.join(root, '.jobops')}. CAREER JOURNAL 3.0 reads only .career-journal/; move it as described in the 3.0.0 upgrade notes.`);
   }
-  if (primaryConfig) return primary;
-  if (legacyConfig) return legacy;
   return primary;
 }
 

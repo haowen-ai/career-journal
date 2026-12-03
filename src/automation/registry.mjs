@@ -95,11 +95,8 @@ export function automationSetupState(tasks) {
 export function upsertTask(db, input) {
   if (!Object.hasOwn(BUILT_IN_TASKS, input.type)) throw new Error(`Unknown automation task: ${input.type}`);
   if (typeof input.enabled !== 'boolean') throw new Error('enabled must be true or false');
-  const primaryId = `career-journal-${input.type}`;
-  const legacyId = `jobops-${input.type}`;
-  const existingTask = db.prepare('SELECT * FROM automations WHERE id IN (?, ?) ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1')
-    .get(primaryId, legacyId, primaryId);
-  const id = existingTask?.id ?? primaryId;
+  const id = `career-journal-${input.type}`;
+  const existingTask = db.prepare('SELECT * FROM automations WHERE id = ?').get(id);
   const timezone = validateTimezone(input.timezone);
   const schedule = validateTime(input.time);
   const previousConfig = existingTask ? JSON.parse(existingTask.config_json) : {};

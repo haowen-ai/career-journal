@@ -15,7 +15,7 @@ test('publishes CAREER JOURNAL as the primary repository, package, CLI, and Skil
   assert.equal(packageJson.name, '@haowen-ai/career-journal');
   assert.equal(packageJson.repository.url, 'https://github.com/haowen-ai/career-journal.git');
   assert.equal(packageJson.bin['career-journal'], 'bin/career-journal.mjs');
-  assert.equal(packageJson.bin.jobops, 'bin/jobops.mjs');
+  assert.deepEqual(Object.keys(packageJson.bin), ['career-journal']);
   await access('bin/career-journal.mjs');
   for (const launcher of ['career-journal', 'career-journal.cmd', 'jobops', 'jobops.cmd']) {
     await assert.rejects(access(launcher), { code: 'ENOENT' }, `root launcher ${launcher} was removed in 3.0`);

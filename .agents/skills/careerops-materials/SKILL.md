@@ -28,6 +28,6 @@ If CareerOps is missing, give the installation/configuration action and identify
 
 Record an application as submitted when the user explicitly says it was submitted. Record a submitted resume or cover letter only when the exact artifact is identified; use `career-journal material mark-submitted --id <application> --file <path> --confirm`. Do not assume the newest draft was uploaded or invent an application date.
 
-For a workspace created by v0.1.0-alpha.5 or earlier, read `.jobops/config.json` and accept an explicitly configured `jobops-adapter.mjs` only as upgrade compatibility. Do not discover the legacy adapter for a new workspace. New workspaces and integrations use `.career-journal/config.json`, `career-journal`, and `career-journal-adapter.mjs`.
+Workspaces and integrations use `.career-journal/config.json`, `career-journal`, and `career-journal-adapter.mjs`.
 
 CareerOps is third-party MIT-licensed work. Preserve its attribution and license when distributing integrations or derived material.

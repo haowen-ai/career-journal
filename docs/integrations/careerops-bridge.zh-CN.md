@@ -10,8 +10,6 @@ API 模式的 CareerOps 适配器会调用用户单独安装并锁定版本的 `
 
 岗位扫描不需要这个桥接。锁定版本的 checkout 里没有 `career-journal-adapter.mjs` 时，`career-journal scan run` 使用内置的只读桥接 `src/integrations/careerops-scan-bridge.mjs`（见下面的“只读职位扫描”）。它只支持 `scan`。
 
-显式指定 `jobops-adapter.mjs` 的 v0.1.0-alpha.5 及更早版本配置仍受支持。新配置不会发现或自动回退到该旧桥接；新集成必须暴露 `career-journal-adapter.mjs`。
-
 ## 调用方式
 
 CAREER JOURNAL 运行：

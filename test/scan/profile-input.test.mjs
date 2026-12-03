@@ -28,12 +28,12 @@ test('reads the shared profile contract from the data home', async () => withHom
   assert.equal('materials' in profile, false, 'scan input keeps only scan fields');
 }));
 
-test('a legacy .jobops workspace keeps its profile next to its config, and the workspace profile is fully validated', async () => withHome(async (home) => {
+test('the workspace profile lives next to its config and is fully validated', async () => withHome(async (home) => {
   const fixture = await readFixture('profile.json');
-  await mkdir(path.join(home, '.jobops'), { recursive: true });
-  await writeFile(path.join(home, '.jobops', 'config.json'), '{}\n');
+  await mkdir(path.join(home, '.career-journal'), { recursive: true });
+  await writeFile(path.join(home, '.career-journal', 'config.json'), '{}\n');
   const file = defaultProfilePath(home);
-  assert.equal(file, path.join(home, '.jobops', 'profile', 'profile.json'));
+  assert.equal(file, path.join(home, '.career-journal', 'profile', 'profile.json'));
   await assert.rejects(() => loadScanProfile(home), (error) => error.message.includes(`No search profile found at ${file}.`));
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   await writeFile(file, JSON.stringify(fixture), { mode: 0o600 });

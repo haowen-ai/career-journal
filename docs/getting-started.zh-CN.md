@@ -212,7 +212,7 @@ career-journal start --home ~/job-search
 
 ### 个人资料与答案表
 
-- `<home>/.career-journal/profile/profile.json` 保存第 1、2、4 轮的结构化答案。从 v0.1.0-alpha.5 或更早版本升级的工作区，同样的文件放在 `.jobops/profile/` 下
+- `<home>/.career-journal/profile/profile.json` 保存第 1、2、4 轮的结构化答案
 - `<home>/.career-journal/profile/answers.md` 保存第 3 轮的表单答案，以及投递时新回答的每道题；新答案追加到 `## Learned while applying` 下，并注明日期和来源
 - 简历和成绩单只记录文件路径，不复制。这两个文件只有本人可读写（文件 `0600`，目录 `0700`），只保存在你的电脑上，绝不应放进 Git 仓库。空白模板位于 `config/profile.template.json` 和 `config/answers.template.md`
 
@@ -388,11 +388,9 @@ career-journal migrate --home ~/job-search --apply
 
 卸载时，先从 Codex 中删除承载两个时间点的共享 heartbeat；使用操作系统调度器时，则删除对应的外部任务。随后对生成的定义运行 `career-journal automation uninstall`。确认已经保留或导出所需数据后，才能删除克隆的仓库。只有确实希望清除全部本地申请记录和归档材料时，才删除数据目录。
 
-### 兼容 v0.1.0-alpha.5 及更早版本
+### 从 2.x 升级到 3.0
 
-`jobops` CLI、`.jobops/` 数据目录、`jobops-adapter.mjs` 接口名和旧调度标识，仅用于升级 v0.1.0-alpha.5 及更早版本创建的工作区。已经明确配置 `jobops-adapter.mjs` 的旧安装仍可继续使用；新配置不会自动改用旧接口。所有全新安装和集成都应使用 `career-journal`、`.career-journal/`、`career-journal-adapter.mjs` 和 CAREER JOURNAL 的调度标识。
-
-重新生成任务定义时，旧工作区仍沿用原来的 `jobops-*`、`io.job-search-ops.*` 和 `JobSearchOps-*` 标识，避免升级后在系统里同时出现两套任务。调度定义包含仓库目录的绝对路径；如果移动或重命名了克隆目录，应先从操作系统中卸载现有任务，再运行 `career-journal automation install`，并使用原来的旧标识重新加载。Linux 用户需要用新生成的内容替换现有 `jobops-*` crontab 行。`automation uninstall` 会删除新旧两种本地定义文件，但不会自动删除操作系统中已经注册的任务。
+3.0 删除了为 v0.1.0-alpha.5 及更早版本保留的 `jobops` 命令、`.jobops/` 工作区和 `jobops-*` 调度标识。位于 `.career-journal/` 的 2.x 工作区可直接原地升级；步骤见 [`releases/CHANGELOG.zh-CN.md`](releases/CHANGELOG.zh-CN.md) 中的 3.0.0 升级说明。
 
 ## 项目架构
 

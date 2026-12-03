@@ -9,8 +9,6 @@ dependencies:
     version: "1.40.0-cj.1"
     license: MIT
     adapter_entrypoint: career-journal-adapter.mjs
-    legacy_adapter_entrypoint: jobops-adapter.mjs
-    legacy_adapter_through: "0.1.0-alpha.5"
   pdf:
     required: false
     required_for:

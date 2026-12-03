@@ -33,7 +33,7 @@ async function status(home, id) {
 }
 
 test('event add reopens a review withdrawal with a submitted event and needs the explicit flag for a user withdrawal', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-cli-event-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-cli-event-'));
   await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
   try {
     const review = await withdrawnApplication(home, 'review');

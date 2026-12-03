@@ -26,15 +26,6 @@ import path from 'node:path';
 import { defaultConfig } from '../../src/config/defaults.mjs';
 import { loadConfig } from '../../src/config/store.mjs';
 
-async function createLegacyHome(home) {
-  const directory = path.join(home, '.jobops');
-  await mkdir(directory, { recursive: true });
-  const config = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-  config.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-  config.careerOps.entrypoint = 'jobops-adapter.mjs';
-  await writeFile(path.join(directory, 'config.json'), `${JSON.stringify(config)}\n`);
-}
-
 test('defines five built-in tasks, only two required, and requires explicit enabled state', () => {
   assert.deepEqual(Object.keys(BUILT_IN_TASKS), ['mail-sync', 'deadline-review', 'daily-consolidation', 'local-backup', 'role-scan']);
   assert.deepEqual(REQUIRED_TASK_TYPES, ['mail-sync', 'deadline-review']);
@@ -81,23 +72,6 @@ test('mail-sync stores a normalized mailbox selection and binds registration to 
   db.close();
 });
 
-test('reconfiguring a legacy automation updates it in place without creating a duplicate', () => {
-  const db = openDatabase(':memory:'); migrate(db);
-  db.prepare(`INSERT INTO automations
-    (id, task_type, enabled, timezone, schedule, notification_policy, cursor, config_json)
-    VALUES ('jobops-deadline-review', 'deadline-review', 1, 'UTC', '19:00', 'actionable', 'legacy-cursor', '{}')`).run();
-
-  const updated = upsertTask(db, {
-    type: 'deadline-review', enabled: true, timezone: 'America/Chicago', time: '21:30', notificationPolicy: 'failures',
-  });
-
-  assert.equal(updated.id, 'jobops-deadline-review');
-  assert.equal(updated.cursor, 'legacy-cursor');
-  assert.equal(updated.schedule, '21:30');
-  assert.equal(listTasks(db).length, 1);
-  db.close();
-});
-
 test('disable and remove manage task lifecycle', () => {
   const db = openDatabase(':memory:'); migrate(db);
   upsertTask(db, { type: 'local-backup', enabled: true, timezone: 'UTC', time: '23:00', notificationPolicy: 'failures' });
@@ -128,7 +102,7 @@ test('dry run does not modify attempt or success timestamps', async () => {
 });
 
 test('local-backup and deadline-review handlers run while host mail-sync requires its connector', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-auto-command-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-auto-command-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
     const runtime = { root: process.cwd(), version: 'test' };
@@ -150,29 +124,8 @@ test('local-backup and deadline-review handlers run while host mail-sync require
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('legacy workspace automation remains runnable by task name and stores backups under .jobops', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-auto-legacy-'));
-  try {
-    await createLegacyHome(home);
-    const context = await import('../../src/runtime/home.mjs').then(({ openHomeDatabase }) => openHomeDatabase(home));
-    context.db.prepare(`INSERT INTO automations
-      (id, task_type, enabled, timezone, schedule, notification_policy, config_json)
-      VALUES ('jobops-local-backup', 'local-backup', 1, 'UTC', '23:00', 'actionable', '{}')`).run();
-    context.db.close();
-
-    const io = memoryIO();
-    await automationCommand({ subcommand: 'configure', options: { home, task: 'local-backup', time: '22:30', enabled: true } }, io, { root: process.cwd(), version: 'test' });
-    await automationCommand({ subcommand: 'run', options: { home, task: 'local-backup' } }, io, { root: process.cwd(), version: 'test' });
-
-    const inspect = await import('../../src/runtime/home.mjs').then(({ openHomeDatabase }) => openHomeDatabase(home));
-    assert.deepEqual(listTasks(inspect.db).map((task) => task.id), ['jobops-local-backup']);
-    inspect.db.close();
-    assert.equal((await readdir(path.join(home, '.jobops', 'backups'))).length, 1);
-  } finally { await rm(home, { recursive: true, force: true }); }
-});
-
 test('uninstall reports definition removal without claiming OS scheduler removal', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-auto-uninstall-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-auto-uninstall-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
     const io = memoryIO();
@@ -183,7 +136,7 @@ test('uninstall reports definition removal without claiming OS scheduler removal
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('uninstall removes both CAREER JOURNAL and legacy scheduler definition names', async () => {
+test('uninstall removes every prepared CAREER JOURNAL scheduler definition', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-auto-uninstall-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
@@ -191,11 +144,8 @@ test('uninstall removes both CAREER JOURNAL and legacy scheduler definition name
     await mkdir(directory, { recursive: true });
     const files = [
       'io.career-journal.deadline-review.plist',
-      'io.job-search-ops.deadline-review.plist',
       'career-journal-deadline-review.cron',
       'career-journal-deadline-review.txt',
-      'jobops-deadline-review.cron',
-      'jobops-deadline-review.txt',
     ];
     await Promise.all(files.map((file) => writeFile(path.join(directory, file), 'fixture')));
 

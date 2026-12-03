@@ -11,7 +11,7 @@ import { memoryIO } from '../../test-utils/helpers.mjs';
 const runtime = createRuntime({ root: process.cwd(), version: '0.1.0-alpha.1' });
 
 async function fixture(run) {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-cli-task-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-cli-task-'));
   await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
   try { await run(home); } finally { await rm(home, { recursive: true, force: true }); }
 }

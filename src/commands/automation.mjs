@@ -268,12 +268,11 @@ export async function automationCommand(parsed, io, runtime) {
       const tasks = listTasks(context.db);
       const id = automationId(parsed, tasks);
       const storedTask = tasks.find((task) => task.id === id);
-      const type = parsed.options.task ?? storedTask?.type ?? id?.replace(/^(?:career-journal|jobops)-/, '');
+      const type = parsed.options.task ?? storedTask?.type ?? id?.replace(/^career-journal-/, '');
       const directory = path.join(workspaceDirectory(context.root), 'schedulers');
-      const candidateIds = new Set([id, `career-journal-${type}`, `jobops-${type}`].filter(Boolean));
+      const candidateIds = new Set([id, `career-journal-${type}`].filter(Boolean));
       const candidates = [
         `io.career-journal.${type}.plist`,
-        `io.job-search-ops.${type}.plist`,
         ...[...candidateIds].flatMap((candidate) => [`${candidate}.cron`, `${candidate}.txt`]),
       ];
       for (const file of candidates) await rm(path.join(directory, file), { force: true });

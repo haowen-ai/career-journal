@@ -1,7 +1,7 @@
 import { quoteWindowsArgument } from './windows-argv.mjs';
 
 export function renderWindows(task, runtime) {
-  const taskName = task.id.startsWith('jobops-') ? `JobSearchOps-${task.type}` : `CareerJournal-${task.type}`;
+  const taskName = `CareerJournal-${task.type}`;
   const action = [
     runtime.node, runtime.cli, 'automation', 'run', '--id', task.id, '--home', runtime.home,
     '--external-id', task.config.registration.externalId,

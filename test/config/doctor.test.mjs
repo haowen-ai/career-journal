@@ -54,30 +54,11 @@ test('checks storage in the selected primary workspace without creating legacy s
     });
     assert.equal(report.checks.find((item) => item.id === 'storage').severity, 'pass');
     await access(path.join(home, '.career-journal'));
-    await assert.rejects(() => access(path.join(home, '.jobops')), { code: 'ENOENT' });
-  } finally { await rm(home, { recursive: true, force: true }); }
-});
-
-test('checks storage in an existing legacy workspace without creating primary state', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-doctor-legacy-'));
-  try {
-    const legacyDirectory = path.join(home, '.jobops');
-    await mkdir(legacyDirectory, { recursive: true });
-    const config = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-    config.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-    config.careerOps.entrypoint = 'jobops-adapter.mjs';
-    await writeFile(path.join(legacyDirectory, 'config.json'), `${JSON.stringify(config)}\n`);
-    const report = await doctor(home, {
-      nodeVersion: '24.19.0',
-      careerOps: async () => ({ ok: false, detail: 'not installed' }),
-    });
-    assert.equal(report.checks.find((item) => item.id === 'storage').severity, 'pass');
-    await assert.rejects(() => access(path.join(home, '.career-journal')), { code: 'ENOENT' });
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
 test('reports configured core and optional capability warnings', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-doctor-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-doctor-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' }, jev: { accessState: 'waitlisted' } });
     const report = await doctor(home, {
@@ -95,7 +76,7 @@ test('reports configured core and optional capability warnings', async () => {
 });
 
 test('fails health when Node is below version 24', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-doctor-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-doctor-'));
   try {
     await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
     const report = await doctor(home, { nodeVersion: '22.9.0', storage: async () => ({ ok: true }) });
@@ -105,7 +86,7 @@ test('fails health when Node is below version 24', async () => {
 });
 
 test('reports configured versus usable provider, Jev, and email capabilities without exposing secrets', async () => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'jobops-doctor-capabilities-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-doctor-capabilities-'));
   try {
     const result = await setup(home, { timezone: 'UTC', email: { mode: 'skip' }, model: { provider: 'openai-compatible', baseUrl: 'https://example.test/v1', model: 'model', secretRef: 'env:MISSING_MODEL_KEY' }, jev: { accessState: 'enabled', secretRef: 'env:MISSING_JEV_KEY' } });
     result.config.email = { setupState: 'configured', accounts: [{ id: 'unknown:a@example.test', provider: 'unknown', address: 'a@example.test', readOnly: true }] };
@@ -411,15 +392,14 @@ test('manual EML remains an import fallback and does not satisfy daily mailbox h
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('doctor reports pending migrations without mutating an alpha.5 database', async () => {
+test('doctor reports pending migrations without mutating an older-schema database', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-doctor-migration-'));
   try {
-    const legacyDirectory = path.join(home, '.jobops');
-    await mkdir(legacyDirectory, { recursive: true });
+    const workspace = path.join(home, '.career-journal');
+    await mkdir(workspace, { recursive: true });
     const config = defaultConfig('2026-09-19T00:00:00Z', 'UTC');
-    config.data = { database: '.jobops/jobops.db', artifacts: '.jobops/artifacts' };
-    await writeFile(path.join(legacyDirectory, 'config.json'), `${JSON.stringify(config)}\n`);
-    const database = path.join(legacyDirectory, 'jobops.db');
+    await writeFile(path.join(workspace, 'config.json'), `${JSON.stringify(config)}\n`);
+    const database = path.join(workspace, 'career-journal.db');
     const seed = openDatabase(database);
     migrate(seed, { migrations: [schemaMigrations[0]] });
     seed.close();
