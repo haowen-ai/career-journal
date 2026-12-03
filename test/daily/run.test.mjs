@@ -340,3 +340,28 @@ test('the full receipt path with mail none exits 0 through the real daily-finali
     assert.match(io.stdout, new RegExp(`RECEIPT .*${id}|RECEIPT `));
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+test('acquireLock: atomic, complete lock file; a live owner blocks; a dead or empty lock is taken over; no temp files remain', async () => {
+  const { acquireLock } = await import('../../src/daily/run.mjs');
+  const { mkdtemp, readdir, readFile, rm, writeFile } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'daily-lock-'));
+  const file = path.join(dir, 'daily.lock');
+  try {
+    const release = acquireLock(file);
+    assert.equal(typeof release, 'function');
+    assert.equal(await readFile(file, 'utf8'), String(process.pid), 'the lock holds the pid from the moment it exists');
+    assert.equal(acquireLock(file), null, 'a live owner blocks a second runner');
+    release();
+    assert.deepEqual(await readdir(dir), [], 'released, and no temporary or aside files left');
+    await writeFile(file, '999999999');
+    const fromDead = acquireLock(file);
+    assert.equal(typeof fromDead, 'function', 'a dead owner is taken over');
+    fromDead();
+    await writeFile(file, '');
+    const fromEmpty = acquireLock(file);
+    assert.equal(typeof fromEmpty, 'function', 'an empty lock (crash before the old writer finished) is taken over');
+    fromEmpty();
+    assert.deepEqual(await readdir(dir), []);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

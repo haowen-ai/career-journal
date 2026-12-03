@@ -1,4 +1,5 @@
-import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,25 +24,44 @@ function localParts(date, timeZone) {
 export const dailyIdFor = (date, timeZone) => { const parts = localParts(date, timeZone); return `daily-${parts.date}-${parts.time}`; };
 export const localDateFor = (date, timeZone) => localParts(date, timeZone).date;
 
-// Non-blocking single-runner lock: the file holds the owner's pid; a lock left by a dead process is taken over.
-function acquireLock(file) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const fd = openSync(file, 'wx', 0o600);
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      return () => { try { if (readFileSync(file, 'utf8') === String(process.pid)) unlinkSync(file); } catch { /* gone */ } };
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let owner = NaN;
-      try { owner = Number(readFileSync(file, 'utf8')); } catch { continue; }
-      if (Number.isInteger(owner) && owner > 0) {
-        try { process.kill(owner, 0); return null; } catch (probe) { if (probe.code === 'EPERM') return null; }
+// Non-blocking single-runner lock. The lock file is created complete and atomically: the pid is written to a private
+// temporary file first, then hard-linked to the lock path (link fails if the lock exists), so no runner ever sees an
+// empty or half-written lock. A lock whose pid is dead is taken over by renaming it aside and checking that the file
+// moved still holds that dead pid; if a contender had already replaced it with a live lock, that lock is put back.
+function readPid(file) {
+  try { const pid = Number(readFileSync(file, 'utf8')); return Number.isInteger(pid) && pid > 0 ? pid : null; } catch { return undefined; }
+}
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch (probe) { return probe.code === 'EPERM'; }
+}
+export function acquireLock(file) {
+  const mine = String(process.pid);
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, mine, { mode: 0o600 });
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        linkSync(temporary, file);
+        return () => { try { if (readFileSync(file, 'utf8') === mine) unlinkSync(file); } catch { /* gone */ } };
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
       }
-      try { unlinkSync(file); } catch { /* another runner took it over */ }
+      const owner = readPid(file);
+      if (owner === undefined) continue; // removed between link and read: try again
+      if (owner !== null && alive(owner)) return null;
+      const aside = `${file}.${randomUUID()}.stale`;
+      try { renameSync(file, aside); } catch { continue; }
+      const moved = readPid(aside);
+      if (moved === owner) { unlinkSync(aside); continue; }
+      // A contender replaced the stale lock first: restore its lock and stand down.
+      try { linkSync(aside, file); } catch { /* a third runner holds it */ }
+      unlinkSync(aside);
+      return null;
     }
+    return null;
+  } finally {
+    try { unlinkSync(temporary); } catch { /* already gone */ }
   }
-  return null;
 }
 
 // Frames only (function:line), never messages or values: an exception may carry private paths or config.
