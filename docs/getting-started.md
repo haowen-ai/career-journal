@@ -398,6 +398,9 @@ Back up before an upgrade, pull a tagged release, run `career-journal update --c
 - `src/automation` stores schedules, probes real scheduler definitions, runs local handlers, and records verified registrations plus observed matching runs
 - `src/server` serves the loopback dashboard and API
 - `.agents/skills` provides Agent orchestration without copying third-party workflows: `career-journal` for onboarding and tracking, `career-journal-apply` for assisted applying, and `careerops-materials` for resumes and cover letters
+- `bin/career-journal.mjs` is the only command entry point; `web/` holds the dashboard; `config/` holds shipped defaults and templates
+- `docs/releases/` holds the changelogs and per-version release notes (`notes/`); `docs/legal/` holds third-party notices and preserved license texts (`licenses/`); `docs/dev/` holds maintainer design notes
+- `test/` is grouped by area (`funnel`, `review`, `scan`, `retention`, `automation`, `cli`, …) with shared helpers in `test/support/` and fixtures in `test/fixtures/`
 
 ## Development and Releases
 
@@ -406,7 +409,7 @@ node --test
 node scripts/check-release.mjs
 ```
 
-Versions follow SemVer. Every release updates the version in `package.json` and `package-lock.json` (the only version source), adds a section to [`releases/CHANGELOG.md`](releases/CHANGELOG.md), and adds a note under [`releases/notes/`](releases/notes/); stable tags use `vMAJOR.MINOR.PATCH`, and prereleases add an `alpha`, `beta`, or `rc` identifier. Fresh-clone and previous-version upgrade smoke tests are release gates.
+Versions follow SemVer. Every release updates the version in `package.json` and `package-lock.json` (the only version source), adds a section to [`releases/CHANGELOG.md`](releases/CHANGELOG.md), and adds a note under [`releases/notes/`](releases/notes/); stable tags use `vMAJOR.MINOR.PATCH`, and prereleases add an `alpha`, `beta`, or `rc` identifier. Fresh-clone and previous-version upgrade smoke tests are release gates: `sh scripts/fresh-clone-smoke.sh <repository> <ref>` and `sh scripts/upgrade-smoke.sh <repository> <from-ref> <to-ref>`, where the from-ref is a supported 2.x or later release.
 
 Public user documentation must ship in both English and Simplified Chinese. The release checker fails when the paired onboarding, attribution, or integration documentation is missing.
 

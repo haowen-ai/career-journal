@@ -400,6 +400,9 @@ career-journal migrate --home ~/job-search --apply
 - `src/automation` 保存任务设置，检查调度器中实际存在的定义，运行本地处理器，并记录已验证的登记信息和匹配的执行结果
 - `src/server` 提供本地看板和 API
 - `.agents/skills` 提供 Agent 编排能力，不复制第三方工作流：`career-journal` 负责首次配置和记录，`career-journal-apply` 负责代填申请，`careerops-materials` 负责简历和求职信
+- `bin/career-journal.mjs` 是唯一的命令入口；`web/` 是看板前端；`config/` 存放随项目发布的默认值和模板
+- `docs/releases/` 存放更新记录和各版本发布说明（`notes/`）；`docs/legal/` 存放第三方声明和保留的许可证原文（`licenses/`）；`docs/dev/` 存放维护者设计说明
+- `test/` 按功能分组（`funnel`、`review`、`scan`、`retention`、`automation`、`cli` 等），共用工具在 `test/support/`，测试数据在 `test/fixtures/`
 
 ## 开发与发布
 
@@ -408,7 +411,7 @@ node --test
 node scripts/check-release.mjs
 ```
 
-版本号遵循 SemVer。每次发布都必须同步更新 `package.json` 和 `package-lock.json` 中的版本号（唯一的版本来源），在 [`releases/CHANGELOG.zh-CN.md`](releases/CHANGELOG.zh-CN.md) 中新增一节，并在 [`releases/notes/`](releases/notes/) 下新增发布说明；正式版标签使用 `v主版本.次版本.修订版本`，预发布版本再加 `alpha`、`beta` 或 `rc` 标识。公开发布前必须通过 fresh-clone 和上一版本升级 smoke test。公开用户文档必须同时提供英文和简体中文版本。
+版本号遵循 SemVer。每次发布都必须同步更新 `package.json` 和 `package-lock.json` 中的版本号（唯一的版本来源），在 [`releases/CHANGELOG.zh-CN.md`](releases/CHANGELOG.zh-CN.md) 中新增一节，并在 [`releases/notes/`](releases/notes/) 下新增发布说明；正式版标签使用 `v主版本.次版本.修订版本`，预发布版本再加 `alpha`、`beta` 或 `rc` 标识。公开发布前必须通过 fresh-clone 和上一版本升级 smoke test：`sh scripts/fresh-clone-smoke.sh <仓库> <ref>` 和 `sh scripts/upgrade-smoke.sh <仓库> <起始 ref> <目标 ref>`，起始 ref 须为受支持的 2.x 或更新版本。公开用户文档必须同时提供英文和简体中文版本。
 
 ### 项目参考文档
 
