@@ -143,12 +143,16 @@ export async function checkRelease(root) {
   let packageJson = {};
   let changelog = '';
   try {
-    [version, packageJson, changelog] = await Promise.all([
-      read('VERSION').then((text) => text.trim()),
+    // package.json is the single source of the version; the lockfile and the changelog must agree.
+    let lockfile;
+    [packageJson, lockfile, changelog] = await Promise.all([
       read('package.json').then(JSON.parse),
+      read('package-lock.json').then(JSON.parse),
       read('docs/releases/CHANGELOG.md'),
     ]);
-    check('version-consistency', version === packageJson.version && changelog.includes(`## [${version}]`), `${version} / ${packageJson.version}`);
+    version = packageJson.version ?? '';
+    const lockVersion = lockfile.packages?.['']?.version;
+    check('version-consistency', Boolean(version) && lockfile.version === version && lockVersion === version && changelog.includes(`## [${version}]`), `package.json ${version} / package-lock.json ${lockfile.version}`);
   } catch (error) { check('version-consistency', false, error.message); }
 
   try {

@@ -408,7 +408,7 @@ node --test
 node scripts/check-release.mjs
 ```
 
-Versions follow SemVer. Every release updates `VERSION`, `package.json`, and `CHANGELOG.md`; stable tags use `vMAJOR.MINOR.PATCH`, and prereleases add an `alpha`, `beta`, or `rc` identifier. Fresh-clone and previous-version upgrade smoke tests are release gates.
+Versions follow SemVer. Every release updates the version in `package.json` and `package-lock.json` (the only version source), adds a section to [`releases/CHANGELOG.md`](releases/CHANGELOG.md), and adds a note under [`releases/notes/`](releases/notes/); stable tags use `vMAJOR.MINOR.PATCH`, and prereleases add an `alpha`, `beta`, or `rc` identifier. Fresh-clone and previous-version upgrade smoke tests are release gates.
 
 Public user documentation must ship in both English and Simplified Chinese. The release checker fails when the paired onboarding, attribution, or integration documentation is missing.
 

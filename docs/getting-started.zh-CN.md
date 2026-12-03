@@ -410,7 +410,7 @@ node --test
 node scripts/check-release.mjs
 ```
 
-版本号遵循 SemVer。每次发布都必须同步更新 `VERSION`、`package.json` 和 `CHANGELOG.md`；正式版标签使用 `v主版本.次版本.修订版本`，预发布版本再加 `alpha`、`beta` 或 `rc` 标识。公开发布前必须通过 fresh-clone 和上一版本升级 smoke test。公开用户文档必须同时提供英文和简体中文版本。
+版本号遵循 SemVer。每次发布都必须同步更新 `package.json` 和 `package-lock.json` 中的版本号（唯一的版本来源），在 [`releases/CHANGELOG.zh-CN.md`](releases/CHANGELOG.zh-CN.md) 中新增一节，并在 [`releases/notes/`](releases/notes/) 下新增发布说明；正式版标签使用 `v主版本.次版本.修订版本`，预发布版本再加 `alpha`、`beta` 或 `rc` 标识。公开发布前必须通过 fresh-clone 和上一版本升级 smoke test。公开用户文档必须同时提供英文和简体中文版本。
 
 ### 项目参考文档
 

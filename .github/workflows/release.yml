@@ -20,7 +20,7 @@ jobs:
           node-version: 24
       - name: Verify release
         run: |
-          test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
           node --test
           node scripts/check-release.mjs
       - name: Publish GitHub Release
