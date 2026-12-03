@@ -106,7 +106,7 @@ IMAPS 邮件处理器会先完成账号认证，再用 `EXAMINE` 以只读方式
 
 只有 `doctor` 同时通过邮箱和自动化检查，首次配置才算完成。邮箱检查要求最近 36 小时内至少有一次真实的 IMAPS 认证或可信宿主验证，以及一次成功只读同步；自动化检查要求系统能够读取调度器中实际保存的定义，而且两个必需任务都曾使用匹配的外部 ID 成功运行一次。在 Codex 中，两项任务可以共享同一个真实 automation ID。以后再次执行 `setup` 时，已保存的时间、通知策略、启用状态、登记信息和时区都会保留，除非用户明确要求修改。
 
-可以在仓库中使用 `node ./bin/career-journal.mjs ...` 或随项目提供的 `./career-journal ...` 启动器。如果当前 Node.js 安装包含 npm，可运行 `npm link` 全局安装 `career-journal` 命令。
+可以在仓库中使用 `node ./bin/career-journal.mjs ...`。如果当前 Node.js 安装包含 npm，可运行 `npm link` 全局安装 `career-journal` 命令。
 
 看板地址是 `http://career-journal.localhost:<port>`。`.localhost` 是专门为本机保留的域名，不需要购买域名、配置 DNS 或修改 hosts 文件。服务底层仍然只监听本机环回接口，不会开放到局域网。
 

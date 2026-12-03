@@ -9,7 +9,7 @@ description: Use when the user asks to apply to queued roles, fill job applicati
 
 Fill job applications in the user's own browser from the user's own profile and answers sheet, stop before submit, and record a submission only with evidence. With the user's authorization, fill typed e-signatures under rule 3. The user signs in, enters codes, ticks consent boxes, reviews, and clicks submit. The CLI never drives a browser; the host Agent's browser capability (Claude in Chrome, the Codex browser, or whatever the host provides) does the filling.
 
-Run repository commands as `node ./bin/career-journal.mjs ... --home <absolute-home>` or `./career-journal ...`.
+Run repository commands as `node ./bin/career-journal.mjs ... --home <absolute-home>`.
 
 ## Hard rules
 

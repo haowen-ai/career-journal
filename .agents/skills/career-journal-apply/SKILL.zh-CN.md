@@ -4,7 +4,7 @@
 
 按用户自己的个人资料和答案表，在用户自己的浏览器里填写求职申请，停在提交前；只有拿到证据才记为已投递。用户授权后，可按第 3 条代填电子签名。登录、验证码、勾同意、最终 Review 和点提交仍由用户本人完成。CLI 从不操作浏览器；填表由宿主 Agent 的浏览器能力完成（Claude in Chrome、Codex 浏览器，或宿主提供的其他能力）。
 
-仓库命令使用 `node ./bin/career-journal.mjs ... --home <absolute-home>` 或 `./career-journal ...`。
+仓库命令使用 `node ./bin/career-journal.mjs ... --home <absolute-home>`。
 
 ## 硬规矩
 

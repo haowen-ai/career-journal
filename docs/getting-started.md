@@ -104,7 +104,7 @@ node ./bin/career-journal.mjs start --home "$CAREER_JOURNAL_HOME"
 
 The IMAPS mail handler authenticates, opens the mailbox with `EXAMINE`, fetches with `BODY.PEEK[]`, and advances its UID cursor only after the local import commits. Agent-managed host accounts use trusted-host verification after the Agent has observed the matching signed-in account. An empty mailbox is a valid successful run. Onboarding is complete only when `doctor` reports PASS for every selected mailbox and both automations within the last 36 hours.
 
-Use `node ./bin/career-journal.mjs ...` or the included `./career-journal ...` launcher from the clone. To install the bare `career-journal` command globally, run `npm link` with a Node.js installation that includes npm.
+Use `node ./bin/career-journal.mjs ...` from the clone. To install the bare `career-journal` command globally, run `npm link` with a Node.js installation that includes npm.
 
 The dashboard opens at `http://career-journal.localhost:<port>`. The reserved `.localhost` domain needs no purchased domain, DNS record, or hosts-file change. The server still binds only to the local loopback interface and is not exposed to the LAN.
 
