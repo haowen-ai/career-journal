@@ -335,6 +335,8 @@ Get it ready in this order:
 3. **Run it once** and read the receipt: `career-journal daily run --home ~/job-search`, then `career-journal review receipt --home ~/job-search --summary`.
 4. **Schedule it:** `career-journal daily install --home ~/job-search [--at 21:00]`. On macOS this writes and loads the launchd job `io.career-journal.daily`, which runs under `caffeinate` so the Mac stays awake and logs to `.career-journal/logs/daily-<date>.log`; no other launchd job is touched. `daily uninstall` removes it. On Linux it prints the crontab line to add instead.
 
+`career-journal daily health [--home ~/job-search] [--json]` checks the latest night read-only: runs still going or interrupted, the latest receipt's age and verdict (every list read, the review finished, every other stage ok), reviews due or held, leftover leases, two submitted events on one application, and the database and write-ahead-log size against the size a week earlier. It exits 0 when healthy, 1 on a problem and 3 while the night is still running. Limits can be changed under `daily.health` in `config.json` (`receiptMaxAgeDays` 1, `dbMaxMb` 4096, `walMaxMb` 1024, `dbGrowthPct` 110, `baselineDays` 7); the size history is kept in `.career-journal/health/`.
+
 Mail comes from `mail` in `review-policy.json`:
 
 - `"source": "apple-mail"` (the default on macOS): opens Mail in the background, waits 20 seconds, checks for new mail, then reads every message received in the last `lookbackDays` (default 30) days, read-only, up to `maxHits` (default 10000; more fails the search rather than truncating it)

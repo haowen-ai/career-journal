@@ -329,6 +329,8 @@ career-journal setup --home ~/job-search --material-rules /path/to/personal-resu
 3. **先跑一次**，看回执：`career-journal daily run --home ~/job-search`，然后 `career-journal review receipt --home ~/job-search --summary zh`。
 4. **定时运行：** `career-journal daily install --home ~/job-search [--at 21:00]`。在 macOS 上它写入并加载 launchd 任务 `io.career-journal.daily`，通过 `caffeinate` 运行，整晚不让 Mac 睡眠，日志写到 `.career-journal/logs/daily-<日期>.log`；不会动其他 launchd 任务。`daily uninstall` 会删除它。在 Linux 上它只打印要加进 crontab 的那一行。
 
+`career-journal daily health [--home ~/job-search] [--json]` 以只读方式检查最近一晚：有没有还在跑或已中断的运行、最新回执的日期和结论（每个列表都读到、复核跑完、其余各步正常）、到期或搁置的复核、残留租约、同一申请记了两次投递，以及数据库和预写日志（WAL）大小与一周前相比是否异常。健康时退出码为 0，有问题为 1，当晚还在跑为 3。阈值可在 `config.json` 的 `daily.health` 下修改（`receiptMaxAgeDays` 1、`dbMaxMb` 4096、`walMaxMb` 1024、`dbGrowthPct` 110、`baselineDays` 7）；大小历史保存在 `.career-journal/health/`。
+
 邮件来源由 `review-policy.json` 里的 `mail` 决定：
 
 - `"source": "apple-mail"`（macOS 默认）：在后台打开 Mail，等 20 秒，收一次新邮件，再以只读方式读取最近 `lookbackDays`（默认 30）天收到的全部邮件，最多 `maxHits` 封（默认 10000；超过时整次检索失败，不会截断）

@@ -13,6 +13,7 @@
 - `career-journal daily run [--home] [--tag] [--json] [--log-dir]`：一条命令跑完整晚：扫描、审核、补评匹配度、只读邮件检索与标注、报告、清理，最后 `review daily-finalize`，检查回执一致并可重试一次。每一步都是单独进程组的子进程；退出码优先级 1 > 75 > 2 > 0，最后一行输出总是 daily id。各步默认不限时，可用 `CJ_COMMAND_TIMEOUT_SECONDS` 设上限。
 - `career-journal daily install [--at HH:MM]` 和 `daily uninstall`：macOS 上安装 launchd 任务 `io.career-journal.daily`（通过 `caffeinate` 运行，日志写到 `.career-journal/logs/daily-<日期>.log`）；Linux 上打印 crontab 行。
 - `review-policy.json` 的 `mail.source`：`apple-mail`（macOS 默认，只读检索脚本为 `src/email/apple-mail-search.applescript`）、`command`（`mail.command` argv，输出 MailHit JSON 行；`CJ_MAIL_COMMAND_JSON` 可覆盖）或 `none`（其他系统默认；没有邮件这一步，回执也不会因此变成部分完成）。
+- `career-journal daily health [--json]`：只读检查最近一晚（在跑或中断的运行、回执日期与当晚结论、到期和搁置的复核、租约、重复的投递记录、数据库和 WAL 大小与一周前比较）；健康退出 0，有问题 1，还在跑 3。阈值在 `daily.health` 下。
 - `config.json` 的 `daily`：`lang`（`en`）、`reportDir`（`.career-journal/reports`）、`notify`（`false`）、`notifyTitle`、`summary`（`true`）和 `after`（回执写完后运行的 argv，最多 120 秒）。
 - 看板状态流向：新增匹配度筛选（全部 / 高 / 中 / 低，默认全部）和「哪种匹配度效果更好」对比表，只比较投递满 21 天的申请的面试率。
 - `review fit-backfill [--apply] [--limit] [--concurrency]`：给所有没有匹配度的已投申请补评（依次用已存岗位页、招聘平台描述、在线岗位页或标题），只写 fit 和 fit_note；仍有未评时退出码为 2。

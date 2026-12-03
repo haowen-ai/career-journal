@@ -1,12 +1,18 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { runDaily, localDateFor } from '../daily/run.mjs';
 import { installDaily, uninstallDaily } from '../daily/schedule.mjs';
+import { dailyHealth, healthSettings } from '../daily/health.mjs';
+import { loadConfig, workspaceDirectory } from '../config/store.mjs';
+import { openReadOnlyDatabase } from '../storage/database.mjs';
+import { redact } from '../runtime/redact.mjs';
 
-const usage = ['Usage: career-journal daily run|install|uninstall',
+const usage = ['Usage: career-journal daily run|install|uninstall|health',
   '  daily run [--home <dir>] [--tag <name>] [--json] [--log-dir <dir>]   the whole nightly: scan, review, fit, mail, report, prune, receipt; the last line is the daily id',
   '  daily install [--at HH:MM] [--home <dir>]   macOS: launchd job io.career-journal.daily (default 21:00 local); Linux: prints the crontab line',
-  '  daily uninstall'].join('\n');
+  '  daily uninstall',
+  '  daily health [--home <dir>] [--json]   read-only checks of the latest night; exit 0 healthy, 1 a problem, 3 still running'].join('\n');
+const LABELS = { failure: 'FAIL', pending: 'PENDING', external: 'EXTERNAL', warning: 'WARN', pass: 'OK' };
 
 const text = (value, name) => {
   if (value === undefined) return undefined;
@@ -56,6 +62,30 @@ export async function dailyCommand(parsed, io, runtime = {}) {
       const result = await uninstallDaily({ ...(runtime.daily?.schedule ?? {}) });
       io.out(result.removed ? `Removed ${result.label}` : result.note);
       return 0;
+    }
+    case 'health': {
+      const config = await loadConfig(home);
+      const root = workspaceDirectory(home);
+      const dbFile = path.resolve(home, config.data?.database ?? '.career-journal/career-journal.db');
+      if (!existsSync(dbFile)) {
+        io.out(options.json === true ? JSON.stringify({ verdict: 'unhealthy', exit: 1, items: [{ kind: 'failure', code: 'no_database', text: 'no database yet' }] })
+          : 'FAIL no database yet\nHealth: 1 problem(s), 0 external item(s)');
+        return 1;
+      }
+      const db = openReadOnlyDatabase(dbFile);
+      let report;
+      try {
+        report = await dailyHealth(db, { root, dbFile, timezone: config.timezone, settings: healthSettings(config), now: runtime.daily?.now?.() ?? new Date() });
+      } finally { db.close(); }
+      if (options.json === true) io.out(redact(JSON.stringify(report, null, 2)));
+      else {
+        for (const item of report.items) io.out(redact(`${LABELS[item.kind]} ${String(item.text).replace(/[\r\n]+/g, ' ')}`));
+        const { failures, pending, externals } = report.counts;
+        io.out(report.verdict === 'unhealthy' ? `Health: ${failures} problem(s), ${externals} external item(s)`
+          : report.verdict === 'in_progress' ? `Health: still running, ${pending} item(s) pending, ${externals} external item(s); check again when it ends`
+            : `Health: OK, ${externals} external item(s)`);
+      }
+      return report.exit;
     }
     default:
       io.err(usage);
