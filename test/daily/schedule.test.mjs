@@ -29,6 +29,8 @@ test('the launchd plist runs daily run under caffeinate with its own label, time
   assert.match(plist, /<key>Hour<\/key><integer>21<\/integer><key>Minute<\/key><integer>30<\/integer>/);
   assert.match(plist, /<key>PATH<\/key><string>\/opt\/node\/bin:/);
   assert.match(plist, /<key>RunAtLoad<\/key><false\/>/);
+  assert.match(plist, /<key>StandardOutPath<\/key><string>\/dev\/null<\/string>/);
+  assert.match(plist, /<key>StandardErrorPath<\/key><string>\/data\/cj\/\.career-journal\/logs\/launchd-stderr\.log<\/string>/);
   assert.match(renderDailyLaunchd({ node: '/n', cli: '/a&b<c>', home: '/h', at: '9:05' }), /<string>\/a&amp;b&lt;c&gt;<\/string>/);
   assert.deepEqual(parseAt('9:05'), { hour: 9, minute: 5 });
   for (const bad of ['24:00', '21:60', '2100', '', 'noon']) assert.throws(() => parseAt(bad), /HH:MM/);

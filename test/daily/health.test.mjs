@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { setup } from '../../src/commands/setup.mjs';
 import { runCli } from '../../src/cli/main.mjs';
@@ -32,7 +33,7 @@ async function withHome(run) {
 const finalize = (home, id = 'daily-2026-12-03-0100', stages = ['scan=ok', 'review=ok', 'report=ok']) =>
   cli(['review', 'daily-finalize', '--home', home, '--run-id', id, ...stages.flatMap((stage) => ['--stage', stage])]);
 
-test('daily health: no receipt fails; a fresh healthy receipt passes and records the size history', async () => withHome(async (home) => {
+test('daily health: no receipt fails; a fresh healthy receipt passes; it writes nothing unless --record-size', async () => withHome(async (home) => {
   const empty = await cli(['daily', 'health', '--home', home]);
   assert.equal(empty.code, 1);
   assert.match(empty.io.stdout, /FAIL no database yet/);
@@ -42,6 +43,8 @@ test('daily health: no receipt fails; a fresh healthy receipt passes and records
   const report = JSON.parse(healthy.io.stdout);
   assert.equal(report.verdict, 'healthy');
   assert.ok(report.items.some((item) => item.code === 'night' && item.kind === 'pass'));
+  assert.equal(existsSync(path.join(home, '.career-journal', 'health')), false, 'read-only by default');
+  assert.equal((await cli(['daily', 'health', '--home', home, '--record-size'])).code, 0);
   const history = await readFile(path.join(home, '.career-journal', 'health', 'db-size-history.tsv'), 'utf8');
   assert.match(history, /^2026-12-03\t\d+\n$/);
 }));

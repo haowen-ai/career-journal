@@ -18,7 +18,8 @@ export function dailyArgv({ node, cli, home }) {
   return [node, cli, 'daily', 'run', '--home', path.resolve(home), '--log-dir', logs];
 }
 
-// launchd fires at the Mac's local clock time. caffeinate keeps the Mac awake for the whole run.
+// launchd fires at the Mac's local clock time. caffeinate keeps the Mac awake for the whole run. --log-dir already tees
+// everything into daily-<date>.log, so launchd keeps only stderr (a crash before the tee starts) in launchd-stderr.log.
 export function renderDailyLaunchd({ node, cli, home, at }) {
   const { hour, minute } = parseAt(at);
   const args = ['/usr/bin/caffeinate', '-is', ...dailyArgv({ node, cli, home })];
@@ -31,8 +32,8 @@ export function renderDailyLaunchd({ node, cli, home, at }) {
 <key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join('')}</array>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(pathEnv)}</string></dict>
 <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>
-<key>StandardOutPath</key><string>${xml(path.join(logs, 'launchd.log'))}</string>
-<key>StandardErrorPath</key><string>${xml(path.join(logs, 'launchd.log'))}</string>
+<key>StandardOutPath</key><string>/dev/null</string>
+<key>StandardErrorPath</key><string>${xml(path.join(logs, 'launchd-stderr.log'))}</string>
 <key>RunAtLoad</key><false/>
 </dict></plist>
 `;

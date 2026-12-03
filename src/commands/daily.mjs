@@ -11,7 +11,7 @@ const usage = ['Usage: career-journal daily run|install|uninstall|health',
   '  daily run [--home <dir>] [--tag <name>] [--json] [--log-dir <dir>]   the whole nightly: scan, review, fit, mail, report, prune, receipt; the last line is the daily id',
   '  daily install [--at HH:MM] [--home <dir>]   macOS: launchd job io.career-journal.daily (default 21:00 local); Linux: prints the crontab line',
   '  daily uninstall',
-  '  daily health [--home <dir>] [--json]   read-only checks of the latest night; exit 0 healthy, 1 a problem, 3 still running'].join('\n');
+  '  daily health [--home <dir>] [--json] [--record-size]   read-only checks of the latest night; exit 0 healthy, 1 a problem, 3 still running; --record-size appends today\'s DB size to the trend history'].join('\n');
 const LABELS = { failure: 'FAIL', pending: 'PENDING', external: 'EXTERNAL', warning: 'WARN', pass: 'OK' };
 
 const text = (value, name) => {
@@ -75,7 +75,7 @@ export async function dailyCommand(parsed, io, runtime = {}) {
       const db = openReadOnlyDatabase(dbFile);
       let report;
       try {
-        report = await dailyHealth(db, { root, dbFile, timezone: config.timezone, settings: healthSettings(config), now: runtime.daily?.now?.() ?? new Date() });
+        report = await dailyHealth(db, { root, dbFile, timezone: config.timezone, settings: healthSettings(config), now: runtime.daily?.now?.() ?? new Date(), recordSize: options['record-size'] === true });
       } finally { db.close(); }
       if (options.json === true) io.out(redact(JSON.stringify(report, null, 2)));
       else {

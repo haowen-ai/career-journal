@@ -34,8 +34,9 @@ const mb = (bytes) => Math.floor(bytes / 1048576);
 
 // The generic nightly health checks (read-only on the database): runs still going or interrupted, the latest daily
 // receipt's age and night verdict, owed reviews, holds, leases, duplicate submissions, and the database size trend.
-// The only file written is the size history. Exit 0 healthy, 1 a problem, 3 still running (judge again later).
-export async function dailyHealth(db, { root, dbFile, timezone, settings, now = new Date() }) {
+// Read-only: nothing is written unless recordSize (--record-size) appends today's size to the history the trend reads.
+// Exit 0 healthy, 1 a problem, 3 still running (judge again later).
+export async function dailyHealth(db, { root, dbFile, timezone, settings, now = new Date(), recordSize = false }) {
   const items = [];
   const push = (kind, code, text) => items.push({ kind, code, text });
   const nowIso = now.toISOString();
@@ -109,7 +110,7 @@ export async function dailyHealth(db, { root, dbFile, timezone, settings, now = 
   if (mb(size) > settings.dbMaxMb) push('failure', 'db_size', `the database is ${mb(size)} MB, over the ${settings.dbMaxMb} MB limit`);
   else if (base && size * 100 > Number(base[1]) * settings.dbGrowthPct) push('failure', 'db_growth', `the database is ${mb(size)} MB, more than ${settings.dbGrowthPct - 100}% larger than on ${base[0]} (${mb(Number(base[1]))} MB)`);
   else push('pass', 'db_size', base ? `database size is normal (${mb(size)} MB; ${mb(Number(base[1]))} MB on ${base[0]})` : `database ${mb(size)} MB (no record from ${settings.baselineDays} days ago yet)`);
-  if (!history.some(([date]) => date === today)) {
+  if (recordSize && !history.some(([date]) => date === today)) {
     await mkdir(path.dirname(historyFile), { recursive: true, mode: 0o700 });
     const lines = [...history, [today, String(size)]].slice(-settings.historyKeep).map((row) => row.join('\t'));
     const temporary = `${historyFile}.${process.pid}.tmp`;
