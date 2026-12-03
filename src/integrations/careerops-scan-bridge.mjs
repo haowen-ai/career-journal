@@ -251,7 +251,10 @@ export function withKeywordDefaults(entry = {}, portals = {}, providerId = null)
   const perProvider = providerId && defaults.providers && typeof defaults.providers === 'object' ? defaults.providers[providerId] : null;
   const terms = Array.isArray(perProvider?.terms) ? perProvider.terms : defaults.terms;
   if (!Array.isArray(entry.keywords) && Array.isArray(terms) && terms.length) out.keywords = terms.map(String);
-  if (out.keyword_min_total == null && positive(defaults.min_total)) out.keyword_min_total = positive(defaults.min_total);
+  // `providers.<id>.min_total` overrides the shared threshold for one provider; 0 means every board of that
+  // provider is searched, however small (user 2026-12-02 「都先筛再读」 for Workday, which rate-limits per IP).
+  const minTotal = perProvider && Object.hasOwn(perProvider, 'min_total') ? perProvider.min_total : defaults.min_total;
+  if (out.keyword_min_total == null && positive(minTotal)) out.keyword_min_total = positive(minTotal);
   // The site facet values that count as student roles: plain words the providers escape and match as whole
   // words (never a regular expression from configuration, so a bad pattern cannot stall the scan).
   if (out.facet_values == null && Array.isArray(defaults.facet_values) && defaults.facet_values.length) {

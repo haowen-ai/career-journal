@@ -21,6 +21,13 @@ test('portals.yml keyword_search fills an entry\'s keywords and threshold; the e
   const perProvider = { keyword_search: { terms: ['intern', 'co-op'], min_total: 400, providers: { workday: { terms: ['intern', 'internship'] } } } };
   assert.deepEqual(withKeywordDefaults({ name: 'A' }, perProvider, 'workday').keywords, ['intern', 'internship'], 'a provider list replaces the shared one');
   assert.deepEqual(withKeywordDefaults({ name: 'A' }, perProvider, 'oraclecloud').keywords, ['intern', 'co-op']);
+  // user 2026-12-02 「都先筛再读」: a provider min_total of 0 searches every board of that provider, however small.
+  const alwaysWorkday = { keyword_search: { terms: ['intern'], min_total: 400, providers: { workday: { min_total: 0 } } } };
+  assert.equal(withKeywordDefaults({ name: 'A' }, alwaysWorkday, 'workday').keyword_min_total, undefined, 'no threshold: always search');
+  assert.deepEqual(withKeywordDefaults({ name: 'A' }, alwaysWorkday, 'workday').keywords, ['intern'], 'terms still come from the shared list');
+  assert.equal(withKeywordDefaults({ name: 'A' }, alwaysWorkday, 'oraclecloud').keyword_min_total, 400, 'other providers keep the shared threshold');
+  assert.equal(withKeywordDefaults({ name: 'A', keyword_min_total: 50 }, alwaysWorkday, 'workday').keyword_min_total, 50, 'an entry threshold still wins');
+  assert.equal(withKeywordDefaults({ name: 'A' }, { keyword_search: { terms: ['intern'], min_total: 400, providers: { workday: { min_total: 900 } } } }, 'workday').keyword_min_total, 900);
 });
 
 test('the provider receives the keyword request; a keyword result is reported as mode keywords with its board total, outside the whole-board ceiling', async () => {
