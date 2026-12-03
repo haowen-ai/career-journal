@@ -10,6 +10,10 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 
 ### Added
 
+- `career-journal daily run [--home] [--tag] [--json] [--log-dir]` runs the whole nightly with one command: scan, review, fit-backfill, the read-only mail search and annotate, report, prune, then `review daily-finalize` with a consistency check and one retry. Each stage is a child process with its own process group; exit precedence is 1 > 75 > 2 > 0, and the last line printed is always the daily id. Stages have no time limit unless `CJ_COMMAND_TIMEOUT_SECONDS` sets one.
+- `career-journal daily install [--at HH:MM]` and `daily uninstall`: the launchd job `io.career-journal.daily` on macOS (under `caffeinate`, logging to `.career-journal/logs/daily-<date>.log`); on Linux it prints the crontab line.
+- `review-policy.json` `mail.source`: `apple-mail` (the default on macOS; the read-only search script ships as `src/email/apple-mail-search.applescript`), `command` (`mail.command` argv printing MailHit JSON lines; `CJ_MAIL_COMMAND_JSON` overrides) or `none` (the default elsewhere; no mail stage, so the receipt is not partial because of it).
+- `config.json` `daily`: `lang` (`en`), `reportDir` (`.career-journal/reports`), `notify` (`false`), `notifyTitle`, `summary` (`true`) and `after` (an argv run for at most 120 s after the receipt).
 - Dashboard status flow: a fit filter (All / High / Medium / Low, default All) and a "Which fit level works better" table that compares interview rates per fit level over applications submitted at least 21 days ago.
 - `review fit-backfill [--apply] [--limit] [--concurrency]` rates every submitted application that has no fit level (from the stored posting, the job-board description, the live page, or the title), writing only fit and fit_note; it exits 2 if any stay unrated.
 - `scripts/check-release.mjs` checks tracked files against a maintainer's local private-term list (`CAREER_JOURNAL_PRIVATE_TERMS`), which never enters the repository.
@@ -17,6 +21,7 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 
 ### Changed
 
+- README: the "Jev-first decisions" banner is gone (the default judge is the Codex runner; Jev stays an optional adapter), and "How it works" names the one nightly command. Getting Started gains "The nightly: one command": profile, review inputs from the `config/` templates, `daily run` once, then `daily install`; Agent onboarding ends with `daily install`.
 - Maintainers must run the judgment evaluation gate before every release that changes screening rules, prompt, judgment schema, decision code, or judge models (`node scripts/judge-gate.mjs --home <data-home>`).
 - Documentation and legal files moved under `docs/`: changelogs to `docs/releases/`, release notes from `.github/release-notes/` to `docs/releases/notes/`, `THIRD_PARTY_NOTICES*.md` to `docs/legal/`, `LICENSES/` to `docs/legal/licenses/`, and `design-qa.md` to `docs/dev/dashboard-design-qa.md`. The release workflow reads notes from the new folder.
 - `package.json` is the only version source; `check-release` requires `package.json`, `package-lock.json` and the changelog heading to agree.

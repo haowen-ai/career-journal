@@ -10,6 +10,10 @@
 
 ### 新增
 
+- `career-journal daily run [--home] [--tag] [--json] [--log-dir]`：一条命令跑完整晚：扫描、审核、补评匹配度、只读邮件检索与标注、报告、清理，最后 `review daily-finalize`，检查回执一致并可重试一次。每一步都是单独进程组的子进程；退出码优先级 1 > 75 > 2 > 0，最后一行输出总是 daily id。各步默认不限时，可用 `CJ_COMMAND_TIMEOUT_SECONDS` 设上限。
+- `career-journal daily install [--at HH:MM]` 和 `daily uninstall`：macOS 上安装 launchd 任务 `io.career-journal.daily`（通过 `caffeinate` 运行，日志写到 `.career-journal/logs/daily-<日期>.log`）；Linux 上打印 crontab 行。
+- `review-policy.json` 的 `mail.source`：`apple-mail`（macOS 默认，只读检索脚本为 `src/email/apple-mail-search.applescript`）、`command`（`mail.command` argv，输出 MailHit JSON 行；`CJ_MAIL_COMMAND_JSON` 可覆盖）或 `none`（其他系统默认；没有邮件这一步，回执也不会因此变成部分完成）。
+- `config.json` 的 `daily`：`lang`（`en`）、`reportDir`（`.career-journal/reports`）、`notify`（`false`）、`notifyTitle`、`summary`（`true`）和 `after`（回执写完后运行的 argv，最多 120 秒）。
 - 看板状态流向：新增匹配度筛选（全部 / 高 / 中 / 低，默认全部）和「哪种匹配度效果更好」对比表，只比较投递满 21 天的申请的面试率。
 - `review fit-backfill [--apply] [--limit] [--concurrency]`：给所有没有匹配度的已投申请补评（依次用已存岗位页、招聘平台描述、在线岗位页或标题），只写 fit 和 fit_note；仍有未评时退出码为 2。
 - `scripts/check-release.mjs` 会按维护者本机的私人词清单（`CAREER_JOURNAL_PRIVATE_TERMS`）检查入库文件，清单本身不进仓库。
@@ -17,6 +21,7 @@
 
 ### 变更
 
+- README 去掉了「Jev 优先判断」提示（默认由 Codex runner 判断，Jev 仍是可选接入），「工作流程」写明整晚只需一条命令。使用指南新增「每晚任务：一条命令」：个人资料、从 `config/` 模板准备审核输入、先跑一次 `daily run`、再 `daily install`；Agent 配置以 `daily install` 收尾。
 - 维护者在每次改动筛选规则、提示词、判定结构、判定代码或判定模型的发布前，必须运行判定评估门禁（`node scripts/judge-gate.mjs --home <数据目录>`）。
 - 文档和法律文件移到 `docs/` 下：更新记录移到 `docs/releases/`，发布说明从 `.github/release-notes/` 移到 `docs/releases/notes/`，`THIRD_PARTY_NOTICES*.md` 移到 `docs/legal/`，`LICENSES/` 移到 `docs/legal/licenses/`，`design-qa.md` 移到 `docs/dev/dashboard-design-qa.md`。发布流程从新目录读取发布说明。
 - 版本号只来自 `package.json`；`check-release` 要求 `package.json`、`package-lock.json` 和更新记录标题一致。

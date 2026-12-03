@@ -324,6 +324,35 @@ The `careerops-materials` Skill loads the built-in defaults and every configured
 
 After the key exists in the environment, run `npm run test:jev-live` for an explicit three-request contract and classification smoke test. It reports classifications, confidence, and token usage without printing the key. This live test is never part of the ordinary offline test suite or daily automation, so it cannot spend credit silently.
 
+## The nightly: one command
+
+`career-journal daily run` runs the whole night in order: `scan run`, `review run`, `review fit-backfill --apply`, the read-only mail search and `review annotate`, `review report`, `prune --apply`, and finally `review daily-finalize`, which writes the daily receipt to `.career-journal/runs/<daily-id>.json`. Each stage runs as its own child process. Stages have no time limit unless `CJ_COMMAND_TIMEOUT_SECONDS` sets one; finalization is capped at 60 seconds. The exit code is the worst stage result (1 failed, then 75 busy, then 2 partial, then 0 ok), and the last line printed is always the daily id, such as `daily-2026-12-02-2100`. A second run in the same minute, or while one is running, exits 75.
+
+Get it ready in this order:
+
+1. **Profile.** Finish profile rounds 1 and 2 (see [Profile and answers sheet](#profile-and-answers-sheet)).
+2. **Review inputs.** Copy the templates into `<home>/.career-journal/profile/` and fill them in: `config/facts.example.json` → `facts.json`, `config/fit-rules.template.md` → `fit-rules.md`, `config/screening-rules.template.md` → `screening-rules.md`, `config/review-policy.example.json` → `review-policy.json`. The judge defaults to the Codex runner (`judge.primary.runner`); Jev stays an optional adapter.
+3. **Run it once** and read the receipt: `career-journal daily run --home ~/job-search`, then `career-journal review receipt --home ~/job-search --summary`.
+4. **Schedule it:** `career-journal daily install --home ~/job-search [--at 21:00]`. On macOS this writes and loads the launchd job `io.career-journal.daily`, which runs under `caffeinate` so the Mac stays awake and logs to `.career-journal/logs/daily-<date>.log`; no other launchd job is touched. `daily uninstall` removes it. On Linux it prints the crontab line to add instead.
+
+Mail comes from `mail` in `review-policy.json`:
+
+- `"source": "apple-mail"` (the default on macOS): opens Mail in the background, waits 20 seconds, checks for new mail, then reads every message received in the last `lookbackDays` (default 30) days, read-only, up to `maxHits` (default 10000; more fails the search rather than truncating it)
+- `"source": "command"`: runs `mail.command`, an argv array that prints MailHit JSON lines (`messageId`, `receivedAt` with an offset, `sender`, `subject`, `mailbox`, `excerpt` of at most 4000 characters, `searchedTerm`). One invalid line rejects the whole search. `CJ_MAIL_COMMAND_JSON` overrides any source with such an argv
+- `"source": "none"` (the default elsewhere): no mail stage; the receipt is not partial because of it
+
+`config.json` can carry an optional `daily` block; every key has a default:
+
+```json
+{ "daily": { "lang": "en", "reportDir": null, "notify": false, "notifyTitle": "", "summary": true, "after": [] } }
+```
+
+- `lang`: `en` or `zh`, for the report and the receipt summary
+- `reportDir`: where `<date>.md` reports go (`<date>-<tag>.md` with `daily run --tag <tag>`); a relative path is under the home; `null` means `.career-journal/reports`
+- `notify` and `notifyTitle`: a macOS notification with the receipt summary when the run ends; `CJ_NOTIFY=0` turns it off for one run
+- `summary`: print `RECEIPT <summary>` before the daily id
+- `after`: one argv array run after the receipt, limited to 120 seconds; its exit never changes the run's exit
+
 ## Daily Automations
 
 Setup provisions only `mail-sync` at 20:00 and `deadline-review` at 20:15 in the detected computer time zone. These defaults can be changed explicitly during setup or with `automation configure`. `daily-consolidation` is retained only for upgrade compatibility, and `backup create` remains an optional on-demand command. Neither is created during new onboarding. The optional `role-scan` task is offered in profile round 4 and always runs as its own scheduled task; see [Role scans and the queue](#role-scans-and-the-queue).

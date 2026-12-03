@@ -4,8 +4,6 @@
 
 A local-first job-search workspace for people and AI agents. CAREER JOURNAL keeps applications, recruiting evidence, submitted materials, and next actions together without sending the database to a hosted service.
 
-> **Jev-first decisions.** CAREER JOURNAL supports TypeSafe AI's newly released [Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev), now in early access. Each daily run reads every message received in the user-selected mailboxes during the previous 24 hours, without keyword prefiltering, and sends each message to Jev before deciding whether it is job-search related. Without Jev, the current Agent's language model handles the review, so the workflow still works.
-
 ## One-line setup
 
 Paste this one sentence into **Codex, Claude Code, Cursor, or another repository-aware coding Agent**:
@@ -63,7 +61,7 @@ flowchart TD
   class U1,U2,U3,U4 human
 ```
 
-Rounded yellow boxes are the human steps; everything else runs without you. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Your answers, and what the dashboard shows about which fit level actually leads to interviews, go back into your rules, so the next night judges the way you would.
+The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Rounded yellow boxes are the human steps; everything else runs without you. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Your answers, and what the dashboard shows about which fit level actually leads to interviews, go back into your rules, so the next night judges the way you would.
 
 ## Built for Agent workflows
 

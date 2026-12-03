@@ -318,6 +318,35 @@ career-journal setup --home ~/job-search --material-rules /path/to/personal-resu
 
 在环境变量中提供 Key 后，可以手动运行 `npm run test:jev-live`，用三次真实请求检查 API 格式和分类结果。命令只输出分类、置信度和 token 用量，不会打印 Key。这个测试不会加入普通离线测试或每日自动任务，因此不会在后台自动消耗额度。
 
+## 每晚任务：一条命令
+
+`career-journal daily run` 按顺序跑完整晚的工作：`scan run`、`review run`、`review fit-backfill --apply`、只读邮件检索和 `review annotate`、`review report`、`prune --apply`，最后由 `review daily-finalize` 把当晚回执写到 `.career-journal/runs/<daily-id>.json`。每一步都是单独的子进程。各步默认不限时，可用 `CJ_COMMAND_TIMEOUT_SECONDS` 设上限；收尾一步最多 60 秒。退出码取各步最差的结果（1 失败，其次 75 忙，再次 2 部分完成，0 正常），最后一行输出总是当晚的 daily id，例如 `daily-2026-12-02-2100`。同一分钟再跑一次，或已有一次在跑时，退出码为 75。
+
+按这个顺序准备：
+
+1. **个人资料。** 完成个人资料第 1、2 轮（见[个人资料与答案表](#个人资料与答案表)）。
+2. **审核输入。** 把模板复制到 `<home>/.career-journal/profile/` 再填写：`config/facts.example.json` → `facts.json`，`config/fit-rules.template.md` → `fit-rules.md`，`config/screening-rules.template.md` → `screening-rules.md`，`config/review-policy.example.json` → `review-policy.json`。默认由 Codex runner 判断（`judge.primary.runner`）；Jev 仍是可选的接入方式。
+3. **先跑一次**，看回执：`career-journal daily run --home ~/job-search`，然后 `career-journal review receipt --home ~/job-search --summary zh`。
+4. **定时运行：** `career-journal daily install --home ~/job-search [--at 21:00]`。在 macOS 上它写入并加载 launchd 任务 `io.career-journal.daily`，通过 `caffeinate` 运行，整晚不让 Mac 睡眠，日志写到 `.career-journal/logs/daily-<日期>.log`；不会动其他 launchd 任务。`daily uninstall` 会删除它。在 Linux 上它只打印要加进 crontab 的那一行。
+
+邮件来源由 `review-policy.json` 里的 `mail` 决定：
+
+- `"source": "apple-mail"`（macOS 默认）：在后台打开 Mail，等 20 秒，收一次新邮件，再以只读方式读取最近 `lookbackDays`（默认 30）天收到的全部邮件，最多 `maxHits` 封（默认 10000；超过时整次检索失败，不会截断）
+- `"source": "command"`：运行 `mail.command`（argv 数组），它要输出 MailHit JSON 行（`messageId`、带时区偏移的 `receivedAt`、`sender`、`subject`、`mailbox`、不超过 4000 字符的 `excerpt`、`searchedTerm`）。只要有一行不合格，整次检索作废。`CJ_MAIL_COMMAND_JSON` 可用同样的 argv 覆盖任何来源
+- `"source": "none"`（其他系统默认）：没有邮件这一步，回执也不会因此变成部分完成
+
+`config.json` 可以加一个可选的 `daily` 块，每项都有默认值：
+
+```json
+{ "daily": { "lang": "en", "reportDir": null, "notify": false, "notifyTitle": "", "summary": true, "after": [] } }
+```
+
+- `lang`：`en` 或 `zh`，决定报告和回执摘要的语言
+- `reportDir`：`<日期>.md` 报告的位置（用 `daily run --tag <标签>` 时为 `<日期>-<标签>.md`）；相对路径在数据目录下；`null` 表示 `.career-journal/reports`
+- `notify` 和 `notifyTitle`：运行结束时用 macOS 通知显示回执摘要；`CJ_NOTIFY=0` 可关闭单次运行的通知
+- `summary`：在 daily id 之前输出 `RECEIPT <摘要>`
+- `after`：回执写完后运行的一个 argv 数组，最多 120 秒；它的退出码不影响整次运行的退出码
+
 ## 每日自动化
 
 `setup` 默认使用电脑当前检测到的时区，只安排两个每日任务：20:00 运行 `mail-sync`，20:15 运行 `deadline-review`。可以在执行 `setup` 时或之后通过 `automation configure` 修改时间。`daily-consolidation` 只为旧版本升级保留；`backup create` 是可选的按需命令。新用户首次配置时不会创建这两项任务。可选的 `role-scan` 任务在个人资料第 4 轮询问，并且总是单独创建一个定时任务；见[岗位扫描与待投队列](#岗位扫描与待投队列)。

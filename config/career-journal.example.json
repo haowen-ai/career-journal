@@ -49,5 +49,13 @@
   },
   "automation": {
     "setupState": "pending-registration"
+  },
+  "daily": {
+    "lang": "en",
+    "reportDir": null,
+    "notify": false,
+    "notifyTitle": "",
+    "summary": true,
+    "after": []
   }
 }
