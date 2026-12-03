@@ -4,7 +4,9 @@
 
 所有重要变更都记录在此。本项目遵循语义化版本。
 
-## [尚未发布]
+## [3.0.0] - 2026-12-03
+
+不兼容更新：删除了为 1.0 之前版本保留的 `jobops` 兼容层，仓库中若干路径也有调整。2.x `.career-journal/` 工作区的命令、数据和每晚运行行为不变。
 
 ### 新增
 
@@ -15,7 +17,18 @@
 
 ### 变更
 
-- 无
+- 维护者在每次改动筛选规则、提示词、判定结构、判定代码或判定模型的发布前，必须运行判定评估门禁（`node scripts/judge-gate.mjs --home <数据目录>`）。
+- 文档和法律文件移到 `docs/` 下：更新记录移到 `docs/releases/`，发布说明从 `.github/release-notes/` 移到 `docs/releases/notes/`，`THIRD_PARTY_NOTICES*.md` 移到 `docs/legal/`，`LICENSES/` 移到 `docs/legal/licenses/`，`design-qa.md` 移到 `docs/dev/dashboard-design-qa.md`。发布流程从新目录读取发布说明。
+- 版本号只来自 `package.json`；`check-release` 要求 `package.json`、`package-lock.json` 和更新记录标题一致。
+- 测试按功能分组（`test/funnel`、`test/review`、`test/scan`、`test/retention` 等）；共用工具从 `test-utils/` 移到 `test/support/`。
+- `scripts/upgrade-smoke.sh` 改为从受支持的 2.x 版本升级，不再接受更早的起点。
+
+### 移除
+
+- `jobops` 命令（`bin/jobops.mjs` 及其 package bin 项），以及为 v0.1.0-alpha.5 及更早版本保留的全部兼容路径：读取 `.jobops/` 工作区、沿用 `jobops-*` 自动任务、`io.job-search-ops.*` / `JobSearchOps-*` 调度名称、`config/dependency-manifest.yml` 里的旧桥接字段，以及 smoke 脚本里的 alpha 升级分支。只有 `.jobops/` 工作区的数据目录现在会直接报错，不会再新建一个空工作区。
+- `VERSION` 文件；版本号请读 `package.json` 或 `career-journal --version`。
+- 仓库根目录的启动器 `career-journal`、`career-journal.cmd`、`jobops` 和 `jobops.cmd`。在仓库中请用 `node bin/career-journal.mjs …`，或使用已安装的 `career-journal` 命令。
+- `docs/dogfood/` 下 1.0 之前 alpha 版本的试用记录，以及发布流程中只在 v1.0.0 运行一次的 alpha 标签清理步骤。
 
 ### 修复
 
@@ -27,6 +40,14 @@
 ### 安全
 
 - 无
+
+### 从 2.x 升级
+
+1. 用 2.x 的仓库先创建备份：`career-journal backup create --home <数据目录> --output <备份目录>`。
+2. 切换到 `v3.0.0`，运行 `npm ci`，再运行 `node bin/career-journal.mjs update --check` 和 `node bin/career-journal.mjs migrate --home <数据目录> --dry-run`。2.2.0 的工作区处于结构版本 5，会升级到 12；用 `migrate --home <数据目录> --apply` 执行。申请、事件、材料、服务引用和 `career-journal-*` 自动任务 ID 都会保留。
+3. 把调用 `./career-journal`、`career-journal.cmd` 或 `jobops` 的地方改成 `node bin/career-journal.mjs`（已经用绝对路径调用 `bin/career-journal.mjs` 的定时任务不用改）。用过 `npm link` 的，再运行一次，旧的 `jobops` 链接会被去掉。
+4. 读取 `VERSION` 的地方改为读 `package.json` 里的 `version`。指向根目录更新记录、第三方声明或 `LICENSES/` 的链接现在指向 `docs/releases/` 和 `docs/legal/`。
+5. 仍在 `.jobops/` 里的工作区（v0.1.0-alpha.5 或更早版本创建且从未迁移）无法用 3.0 打开，请继续用 2.2.0。3.0 会报告该情况，不会在旁边新建任何东西。
 
 ## [2.2.0] - 2026-10-26
 

@@ -4,7 +4,9 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
-## [Unreleased]
+## [3.0.0] - 2026-12-03
+
+Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several repository paths moved. Commands, data and nightly behaviour of a 2.x `.career-journal/` workspace are otherwise unchanged.
 
 ### Added
 
@@ -16,6 +18,17 @@ All notable changes are documented here. This project follows Semantic Versionin
 ### Changed
 
 - Maintainers must run the judgment evaluation gate before every release that changes screening rules, prompt, judgment schema, decision code, or judge models (`node scripts/judge-gate.mjs --home <data-home>`).
+- Documentation and legal files moved under `docs/`: changelogs to `docs/releases/`, release notes from `.github/release-notes/` to `docs/releases/notes/`, `THIRD_PARTY_NOTICES*.md` to `docs/legal/`, `LICENSES/` to `docs/legal/licenses/`, and `design-qa.md` to `docs/dev/dashboard-design-qa.md`. The release workflow reads notes from the new folder.
+- `package.json` is the only version source; `check-release` requires `package.json`, `package-lock.json` and the changelog heading to agree.
+- Tests are grouped by area (`test/funnel`, `test/review`, `test/scan`, `test/retention`, …); shared helpers moved from `test-utils/` to `test/support/`.
+- `scripts/upgrade-smoke.sh` now upgrades from a supported 2.x release and refuses older sources.
+
+### Removed
+
+- The `jobops` command (`bin/jobops.mjs` and its package bin entry) and every compatibility path kept for v0.1.0-alpha.5 and earlier: reading a `.jobops/` workspace, adopting `jobops-*` automation rows, the `io.job-search-ops.*` / `JobSearchOps-*` scheduler names, the legacy adapter keys in `config/dependency-manifest.yml`, and the alpha upgrade branches of the smoke scripts. A home that has only a `.jobops/` workspace now stops with an error instead of getting a new empty workspace.
+- The `VERSION` file; read the version from `package.json` or `career-journal --version`.
+- The root launchers `career-journal`, `career-journal.cmd`, `jobops` and `jobops.cmd`. Use `node bin/career-journal.mjs …` from a checkout or the installed `career-journal` command.
+- Pre-1.0 alpha dogfood records under `docs/dogfood/` and the one-time v1.0.0 alpha-tag cleanup step in the release workflow.
 
 ### Fixed
 
@@ -27,6 +40,14 @@ All notable changes are documented here. This project follows Semantic Versionin
 ### Security
 
 - None
+
+### Upgrading from 2.x
+
+1. With the 2.x checkout, create a backup: `career-journal backup create --home <home> --output <backup-dir>`.
+2. Check out `v3.0.0`, run `npm ci`, then `node bin/career-journal.mjs update --check` and `node bin/career-journal.mjs migrate --home <home> --dry-run`. A 2.2.0 workspace is at schema version 5 and is brought to 12; apply with `migrate --home <home> --apply`. Applications, events, artifacts, provider references and `career-journal-*` automation IDs are kept.
+3. Replace calls to `./career-journal`, `career-journal.cmd` or `jobops` with `node bin/career-journal.mjs` (scheduled jobs that already call `bin/career-journal.mjs` by absolute path need no change). If you used `npm link`, run it again so the old `jobops` link is dropped.
+4. Anything that read `VERSION` should read `version` from `package.json`. Links to the root changelog, notices or `LICENSES/` now point into `docs/releases/` and `docs/legal/`.
+5. A workspace still in `.jobops/` (created by v0.1.0-alpha.5 or earlier and never moved) cannot be opened by 3.0; keep 2.2.0 for it. 3.0 reports it and creates nothing beside it.
 
 ## [2.2.0] - 2026-10-26
 
