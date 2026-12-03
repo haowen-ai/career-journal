@@ -117,12 +117,30 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
       };
       const unknown = (names) => { for (const name of names) if (name !== 'mail' || mail?.argv !== null) { stages.push([name, 'unknown', null]); codes.push(2); } };
 
+      // The mail search only feeds annotate, so it starts first and runs alongside scan, review and fit (it is the
+      // slowest read and needs nothing from them). Its result is recorded at its usual turn, in the usual order.
+      const searchMail = async () => {
+        if (mail.prestart) {
+          // Start Apple Mail in the background and fetch first; the search itself is read-only.
+          await exec(['/usr/bin/open', '-g', '-a', 'Mail'], NOTIFY_SECONDS);
+          await sleep(MAIL_PRESTART_MS);
+          await exec(['/usr/bin/osascript', '-e', 'tell application "Mail" to check for new mail'], SUMMARY_SECONDS);
+        }
+        // The mail search runs to completion, outside any stage cap.
+        const started = Date.now();
+        const result = await exec(mail.argv, Infinity);
+        return { ...result, ms: Date.now() - started };
+      };
+      const mailSearch = !mailError && mail.argv ? searchMail().catch((error) => ({ error })) : null;
+      // A busy exit still waits for an in-flight search, so no child outlives the run.
+      const settle = async () => { if (mailSearch) await mailSearch; };
+
       try {
         const common = ['--parent-run-id', dailyId, '--json'];
         for (const name of ['scan', 'review']) {
           const runId = `${dailyId}:${name}`;
           const { code } = await run(name, cj(name, 'run', '--run-id', runId, ...common), { runId });
-          if (code === 75) { unknown(name === 'scan' ? ['review', 'mail', 'prune'] : ['mail', 'prune']); exit = await finish(); return exit; }
+          if (code === 75) { unknown(name === 'scan' ? ['review', 'mail', 'prune'] : ['mail', 'prune']); await settle(); exit = await finish(); return exit; }
         }
         // Every submitted application has a fit level; any left unrated exits 2, so the receipt is partial.
         await run('fit', cj('review', 'fit-backfill', '--apply', '--json'), { advisory: true });
@@ -130,16 +148,10 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
         if (mailError) throw mailError;
         // mail.source "none": no mail or annotate stage at all, so the receipt is not partial because of it.
         if (mail.argv) {
-          if (mail.prestart) {
-            // Start Apple Mail in the background and fetch first; the search itself is read-only.
-            await exec(['/usr/bin/open', '-g', '-a', 'Mail'], NOTIFY_SECONDS);
-            await sleep(MAIL_PRESTART_MS);
-            await exec(['/usr/bin/osascript', '-e', 'tell application "Mail" to check for new mail'], SUMMARY_SECONDS);
-          }
-          // The mail search runs to completion, outside any stage cap.
-          const started = Date.now();
-          let { code, stdout: hits } = await exec(mail.argv, Infinity);
-          timings.mail = Date.now() - started;
+          const searched = await mailSearch;
+          if (searched.error) throw searched.error;
+          let { code, stdout: hits } = searched;
+          timings.mail = searched.ms;
           // Reject an incomplete or malformed search as a whole; never annotate its partial output.
           if (code === 0) { try { validateMailHits(hits); } catch { code = 1; } }
           stages.push(['mail', code ? 'unknown' : 'ok', null]);
@@ -171,6 +183,7 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
       } catch (error) {
         io.err(`Daily run failed: ${error?.name ?? 'Error'} (${frames(error)}); check configuration/stage log`);
         exit = 1;
+        await settle();
         if (stages.length) {
           stages.push(['wrapper', 'failed', null]);
           codes.push(1);
