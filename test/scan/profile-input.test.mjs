@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { defaultProfilePath, loadScanProfile, normalizeScanProfile } from '../../src/scan/profile-input.mjs';
-import { readFixture } from '../../test-utils/scan-fixtures.mjs';
+import { readFixture } from '../support/scan-fixtures.mjs';
 
 async function withHome(run) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-scan-profile-'));

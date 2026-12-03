@@ -3,8 +3,8 @@
 // browser_review rows produced by the worker's fetch-failure path are taken over, nothing else. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, T0, at } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, JUDGMENTS, SNAPSHOTS, page, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, T0, at } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, JUDGMENTS, SNAPSHOTS, page, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview, inputState } from '../../src/review/worker.mjs';
 import { offseasonTitleTerm, termLocationGate, termLocationGateSettings, ruleGateHashes } from '../../src/review/gates.mjs';
 import { holdReview } from '../../src/review/backlog.mjs';

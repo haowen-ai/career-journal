@@ -3,8 +3,8 @@
 // Synthetic data only; no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, T0, at } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, T0, at } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview } from '../../src/review/worker.mjs';
 import { JEV_SPLIT_QUESTIONS } from '../../src/review/jev-split.mjs';
 import { JevError, createJevAdapter } from '../../src/review/second-opinion.mjs';

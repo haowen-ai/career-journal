@@ -2,8 +2,8 @@
 // Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, T0 } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, JUDGMENTS, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, T0 } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, JUDGMENTS, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview, BROWSER_AT_ONCE, inputState } from '../../src/review/worker.mjs';
 import { dependencyComparison } from '../../src/review/dependency-compat.mjs';
 import { dependencyHash } from '../../src/review/inputs.mjs';

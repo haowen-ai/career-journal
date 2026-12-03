@@ -7,7 +7,7 @@ import { setup } from '../../src/commands/setup.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
 import { createApplication } from '../../src/commands/application.mjs';
 import { materialCommand } from '../../src/commands/material.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { CAREER_OPS_PINNED_VERSION } from '../../src/config/careerops-version.mjs';
 
 test('material prepare validates, hashes, and archives the generated draft', async () => {

@@ -14,8 +14,8 @@ import { parseCareerOpsRaw } from '../../src/scan/sources/careerops.mjs';
 
 import { assessSourceHealth } from '../../src/funnel/health.mjs';
 import { BROWSER_LIST_DETAIL, PARTIAL_LIST_NOTE, attachBrowserList, failedLists } from '../../src/scan/browser-list.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
-import { readFixture } from '../../test-utils/scan-fixtures.mjs';
+import { memoryIO } from '../support/helpers.mjs';
+import { readFixture } from '../support/scan-fixtures.mjs';
 
 const WALLED = 'demo:Walled Co';
 const HEALTHY = 'demo:Healthy Co';

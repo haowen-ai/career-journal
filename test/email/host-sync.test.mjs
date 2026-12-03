@@ -9,7 +9,7 @@ import { emailCommand } from '../../src/commands/email.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
 import { syncHostBatch, validateHostBatch } from '../../src/email/host-sync.mjs';
 import { markTaskRegistration, verifyTaskRegistration } from '../../src/automation/registry.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { loadConfig } from '../../src/config/store.mjs';
 import { automationCommand } from '../../src/commands/automation.mjs';
 import { recordTrustedHostVerification } from '../../src/email/accounts.mjs';

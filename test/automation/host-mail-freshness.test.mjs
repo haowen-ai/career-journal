@@ -8,7 +8,7 @@ import { automationCommand } from '../../src/commands/automation.mjs';
 import { recordTrustedHostVerification } from '../../src/email/accounts.mjs';
 import { markTaskRegistration, verifyTaskRegistration } from '../../src/automation/registry.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 
 const ACCOUNT_ID = 'host:candidate@example.test';
 const EXTERNAL_ID = 'career-journal-daily';

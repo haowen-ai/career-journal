@@ -2,8 +2,8 @@
 // for the same role text, location codes never copied, user actions kept, window. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, SUMMER_CHICAGO, judgment, page, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, SUMMER_CHICAGO, judgment, page, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview, inputState } from '../../src/review/worker.mjs';
 import { sameRoleText } from '../../src/review/grouping.mjs';
 import { nightlySummary } from '../../src/review/summary.mjs';

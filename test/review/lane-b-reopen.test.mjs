@@ -2,8 +2,8 @@
 // and its stored judgment provenance (dep_hashes_json) is left byte-identical. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, at, T0 } from '../../test-utils/funnel-v3.mjs';
-import { reviewInputs, RULES, SCREENING_POLICY } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, at, T0 } from '../support/funnel-v3.mjs';
+import { reviewInputs, RULES, SCREENING_POLICY } from '../support/funnel-v3-fixtures.mjs';
 import { scheduleRefresh } from '../../src/review/freshness.mjs';
 import { replan, inputState } from '../../src/review/worker.mjs';
 import { applyCompanyExclusion } from '../../src/review/exclusion-pass.mjs';

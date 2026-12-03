@@ -7,7 +7,7 @@ import { setup } from '../../src/commands/setup.mjs';
 import { configPath, loadConfig } from '../../src/config/store.mjs';
 import { defaultConfig } from '../../src/config/defaults.mjs';
 import { setupCommand } from '../../src/commands/setup.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
 import { listEmailAccounts } from '../../src/email/accounts.mjs';
 import { listTasks, markTaskRegistration, upsertTask } from '../../src/automation/registry.mjs';

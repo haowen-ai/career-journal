@@ -8,7 +8,7 @@ import { openHomeDatabase } from '../../src/runtime/home.mjs';
 import { listTasks, markTaskRegistration } from '../../src/automation/registry.mjs';
 import { hostCommandLineForTask, probeTaskRegistration } from '../../src/automation/probe.mjs';
 import { automationCommand } from '../../src/commands/automation.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 
 const TASK_ID = 'career-journal-daily';
 

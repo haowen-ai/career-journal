@@ -1,8 +1,8 @@
 // Redesign B5, B7, B10, B11 and the company-size hook in the review worker. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, RULES, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, RULES, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview } from '../../src/review/worker.mjs';
 import { JEV_SPLIT_QUESTIONS } from '../../src/review/jev-split.mjs';
 import { needsConversionProof } from '../../src/review/conversion.mjs';

@@ -9,7 +9,7 @@ import { fetchCareerOpsRoles } from '../../src/scan/sources/careerops.mjs';
 import { BUILT_IN_SCAN_BRIDGE } from '../../src/integrations/careerops.mjs';
 import { parseScanOutput, scanCareerOps, widenPortals } from '../../src/integrations/careerops-scan-bridge.mjs';
 import { htmlToText } from '../../src/scan/text.mjs';
-import { ATS_URLS, SIMPLIFY_URL, fixtureFetch, scanFixtures } from '../../test-utils/scan-fixtures.mjs';
+import { ATS_URLS, SIMPLIFY_URL, fixtureFetch, scanFixtures } from '../support/scan-fixtures.mjs';
 
 // Collector envelope (screening plan, frozen contract): { sources: [...], batches: [{ source, partition, rawCount, records }] }.
 const records = (result) => (result.batches ?? []).flatMap((batch) => batch.records);

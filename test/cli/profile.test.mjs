@@ -8,7 +8,7 @@ import { runCli, HELP } from '../../src/cli/main.mjs';
 import { createRuntime } from '../../src/runtime/create-runtime.mjs';
 import { answersPath, profileDirectory, profilePath } from '../../src/domain/profile.mjs';
 import { hardRules, profileQuestions } from '../../src/domain/profile-questions.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 
 const runtime = createRuntime({ root: process.cwd(), version: '2.0.0-test' });
 

@@ -2,8 +2,8 @@
 // scan (from its receipt), so the bridge can start the slowest hosts first. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, T0, at } from '../../test-utils/funnel-v3.mjs';
-import { record, PROFILE, SCREENING_POLICY } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, T0, at } from '../support/funnel-v3.mjs';
+import { record, PROFILE, SCREENING_POLICY } from '../support/funnel-v3-fixtures.mjs';
 import { runScan } from '../../src/scan/run.mjs';
 import { previousLaneWeights } from '../../src/scan/lane-weights.mjs';
 

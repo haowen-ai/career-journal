@@ -1,8 +1,8 @@
 // Same-title grouping: one posting published at many locations is judged once. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, judgment, page, snapshotTitle, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, judgment, page, snapshotTitle, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview } from '../../src/review/worker.mjs';
 import { groupTitle, groupKey, groupWindowDays, groupTextSimilarity, normalizePostingText, sameRoleText, locationRule, groupVerdict, COPYABLE_CODES, LOCATION_CODES } from '../../src/review/grouping.mjs';
 import { nightlySummary } from '../../src/review/summary.mjs';

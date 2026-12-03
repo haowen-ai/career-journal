@@ -14,8 +14,8 @@ import { openDatabase } from '../../src/storage/database.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
 import { createApplication } from '../../src/commands/application.mjs';
 import { listTasks } from '../../src/automation/registry.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
-import { ATS_URLS, SIMPLIFY_URL, defaultRoutes, fixtureFetch, readFixture } from '../../test-utils/scan-fixtures.mjs';
+import { memoryIO } from '../support/helpers.mjs';
+import { ATS_URLS, SIMPLIFY_URL, defaultRoutes, fixtureFetch, readFixture } from '../support/scan-fixtures.mjs';
 
 const JEV_URL = 'https://api.typesafe.ai/v1/systemone';
 

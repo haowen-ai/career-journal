@@ -1,8 +1,8 @@
 // Every submitted application gets a fit level; none may stay unrated.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, fakeJudge, T0 } from '../../test-utils/funnel-v3.mjs';
-import { judgment, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, fakeJudge, T0 } from '../support/funnel-v3.mjs';
+import { judgment, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { fitBackfill, unratedSubmitted, TITLE_ONLY_NOTE } from '../../src/review/fit-backfill.mjs';
 
 const POSTING_TEXT = 'Data Science Intern, Summer 2027. Responsibilities: build forecasting models. Qualifications: currently pursuing a master\'s degree.';

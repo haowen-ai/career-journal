@@ -18,7 +18,7 @@ import { syncHostBatch } from '../../src/email/host-sync.mjs';
 import { codexCommandLineForTask, probeTaskRegistration } from '../../src/automation/probe.mjs';
 import { installNativeScheduler } from '../../src/automation/native-scheduler.mjs';
 import { automationCommand } from '../../src/commands/automation.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { renderScheduler } from '../../src/automation/platform.mjs';
 
 function rollingCoverage(fetchedAt) {

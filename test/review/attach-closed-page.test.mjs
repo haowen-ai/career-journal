@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { insertPosting, insertReview, seedApplication, T0 } from '../../test-utils/funnel-v3.mjs';
-import { SNAPSHOTS, writeReviewHome } from '../../test-utils/funnel-v3-fixtures.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { insertPosting, insertReview, seedApplication, T0 } from '../support/funnel-v3.mjs';
+import { SNAPSHOTS, writeReviewHome } from '../support/funnel-v3-fixtures.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { closedPageWording, isStubText, hasNoPostingBody } from '../../src/review/fetch.mjs';
 
 for (const text of [

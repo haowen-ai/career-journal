@@ -6,8 +6,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { freshDb, T0 } from '../../test-utils/funnel-v3.mjs';
-import { record, PROFILE, SCREENING_POLICY } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, T0 } from '../support/funnel-v3.mjs';
+import { record, PROFILE, SCREENING_POLICY } from '../support/funnel-v3-fixtures.mjs';
 import { collectRoles, runScan } from '../../src/scan/run.mjs';
 
 const A = 'greenhouse:alpha';

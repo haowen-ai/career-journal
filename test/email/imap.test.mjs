@@ -19,7 +19,7 @@ import { setup, setupCommand } from '../../src/commands/setup.mjs';
 import { emailCommand } from '../../src/commands/email.mjs';
 import { doctor } from '../../src/commands/doctor.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { loadConfig } from '../../src/config/store.mjs';
 
 function rollingCoverage(fetchedAt) {

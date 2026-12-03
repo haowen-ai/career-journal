@@ -6,7 +6,7 @@ import path from 'node:path';
 import { setup } from '../../src/commands/setup.mjs';
 import { runCli } from '../../src/cli/main.mjs';
 import { createRuntime } from '../../src/runtime/create-runtime.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 
 async function fixture(run) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-cli-'));

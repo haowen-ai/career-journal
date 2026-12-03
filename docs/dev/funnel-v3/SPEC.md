@@ -16,12 +16,10 @@ commands, mail-sync completion barrier) is **deferred** to Phase B/C and must no
 This document is public. It contains no personal data. Real roles, candidate facts, quotas, application history and
 mailbox data stay in the user's data home (`<home>/.career-journal/…`) and in private acceptance lists outside the repo.
 
-Lanes: see the plan's "Lanes, order and gates" (the former `LANE-L1.md`/`LANE-L2.md` sheets were folded into the plan). Red acceptance tests: `test/funnel-v3/*.test.mjs` (each test title starts with its lane), shared harness
-`test-utils/funnel-v3.mjs`, synthetic fixtures `test-utils/funnel-v3-fixtures.mjs`. Run them with
-`node --test 'test/funnel-v3/*.test.mjs'` (a bare directory argument is not a test pattern). Until both lanes land, the
-default `npm test` also runs these red tests and fails on this branch by design; the pre-existing suite is checked with
-`node --test $(find test -name '*.test.mjs' -not -path 'test/funnel-v3/*')`. Tests must not be edited by the implementer
-except through a coordinator-approved fix to a demonstrable test bug.
+Lanes: see the plan's "Lanes, order and gates" (the former `LANE-L1.md`/`LANE-L2.md` sheets were folded into the plan). Acceptance tests (each test title starts with its lane) were written in `test/funnel-v3/`; since 3.0 they live by
+what they exercise in `test/funnel/`, `test/review/`, `test/scan/` and `test/retention/`, with the shared harness
+`test/support/funnel-v3.mjs` and synthetic fixtures `test/support/funnel-v3-fixtures.mjs`. The default `npm test` runs
+them. Tests must not be edited by the implementer except through a coordinator-approved fix to a demonstrable test bug.
 
 ---
 
@@ -42,7 +40,7 @@ Phase A is done only when all of these hold (from the third design review, secti
 6. **Bounded follow-up** — numeric service targets, reserved capacity, breach reporting (section 7).
 7. **Honest source / error / exit reporting** — run receipts, partial status, exit codes through `daily.py`/`nightly.sh`
    (section 9).
-8. **End-to-end regression tests** — `test/funnel-v3/` plus the private real-role list.
+8. **End-to-end regression tests** — `test/funnel/end-to-end.test.mjs` and the lane tests listed above, plus the private real-role list.
 
 Model runner: the judge is reached only through a **judge adapter** (section 6.3.1). The default runner is the Codex CLI
 (`codex exec --output-schema`) on a ChatGPT subscription, with a primary (cheaper) model and an escalation (stronger)

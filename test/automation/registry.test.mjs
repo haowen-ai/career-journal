@@ -19,7 +19,7 @@ import {
 import { runDeadlineReview, runDailyConsolidation } from '../../src/automation/tasks.mjs';
 import { automationCommand, installNativeRegistration } from '../../src/commands/automation.mjs';
 import { setup } from '../../src/commands/setup.mjs';
-import { memoryIO } from '../../test-utils/helpers.mjs';
+import { memoryIO } from '../support/helpers.mjs';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

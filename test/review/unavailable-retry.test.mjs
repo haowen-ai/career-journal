@@ -3,8 +3,8 @@
 // per-posting retry budget or the run's stall budget is spent (stop_reason network_unavailable). Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, fakeClock, T0 } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, judgment, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, fakeClock, T0 } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, judgment, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview } from '../../src/review/worker.mjs';
 import { unavailableSettings, isUnavailable, UNAVAILABLE_DEFAULTS } from '../../src/review/rate-control.mjs';
 import { nightlySummary } from '../../src/review/summary.mjs';

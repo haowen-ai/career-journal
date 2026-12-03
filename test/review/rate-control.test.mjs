@@ -6,8 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { APIError } from '@anthropic-ai/sdk';
-import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, fakeClock, T0 } from '../../test-utils/funnel-v3.mjs';
-import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, reviewInputs } from '../../test-utils/funnel-v3-fixtures.mjs';
+import { freshDb, insertPosting, insertReview, reviewOf, fakeJudge, fakeFetcher, fakeClock, T0 } from '../support/funnel-v3.mjs';
+import { REVIEW_POLICY, SNAPSHOTS, JUDGMENTS, page, snapshotTitle, reviewInputs } from '../support/funnel-v3-fixtures.mjs';
 import { runReview } from '../../src/review/worker.mjs';
 import { claudeApiAdapter } from '../../src/review/claude-judge.mjs';
 import { buildJudgeRequest } from '../../src/review/prompt.mjs';

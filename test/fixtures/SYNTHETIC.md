@@ -5,8 +5,8 @@ or mailbox. One line per fixture: path — invented origin.
 
 ## Shared test data
 
-- `test-utils/funnel-v3-fixtures.mjs` — invented employers (Example Corp, Example Bank, Program Match Example …), postings, invented requisition ids and candidate facts for the funnel tests
-- `test-utils/scan-fixtures.mjs` — loader and offline fetch stub for the files under `test/fixtures/scan/`
+- `test/support/funnel-v3-fixtures.mjs` — invented employers (Example Corp, Example Bank, Program Match Example …), postings, invented requisition ids and candidate facts for the funnel tests
+- `test/support/scan-fixtures.mjs` — loader and offline fetch stub for the files under `test/fixtures/scan/`
 
 ## Scan sources (`test/fixtures/scan/`)
 
