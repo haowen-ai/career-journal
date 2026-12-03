@@ -146,7 +146,7 @@ export async function checkRelease(root) {
     [version, packageJson, changelog] = await Promise.all([
       read('VERSION').then((text) => text.trim()),
       read('package.json').then(JSON.parse),
-      read('CHANGELOG.md'),
+      read('docs/releases/CHANGELOG.md'),
     ]);
     check('version-consistency', version === packageJson.version && changelog.includes(`## [${version}]`), `${version} / ${packageJson.version}`);
   } catch (error) { check('version-consistency', false, error.message); }
@@ -173,14 +173,14 @@ export async function checkRelease(root) {
   } catch (error) { check('product-identity', false, error.message); }
 
   try {
-    const notices = await read('THIRD_PARTY_NOTICES.md');
+    const notices = await read('docs/legal/THIRD_PARTY_NOTICES.md');
     check('attribution', /career-ops-hq\/career-ops/.test(notices) && /Santiago Fernández de Valderrama/.test(notices) && /typesafe-ai\/skills/.test(notices) && /TypeSafe AI/.test(notices) && /tabler\/tabler-icons/.test(notices) && /anthropic-sdk-typescript/.test(notices) && /haowen-ai\/career-ops/.test(notices), 'CareerOps (and fork), TypeSafe, Tabler, and Anthropic SDK attribution');
   } catch (error) { check('attribution', false, error.message); }
 
-  const licenseFiles = ['LICENSE', 'LICENSES/career-ops-MIT.txt', 'LICENSES/typesafe-ai-skills-MIT.txt', 'LICENSES/tabler-icons-MIT.txt'];
+  const licenseFiles = ['LICENSE', 'docs/legal/licenses/career-ops-MIT.txt', 'docs/legal/licenses/typesafe-ai-skills-MIT.txt', 'docs/legal/licenses/tabler-icons-MIT.txt'];
   const licenses = await Promise.all(licenseFiles.map(async (file) => (await readable(path.join(root, file))) && /MIT License/.test(await read(file))));
-  const apache = await readable(path.join(root, 'LICENSES/anthropic-sdk-typescript-Apache-2.0.txt')) && /Apache License/.test(await read('LICENSES/anthropic-sdk-typescript-Apache-2.0.txt'));
-  check('licenses', licenses.every(Boolean) && apache, [...licenseFiles, 'LICENSES/anthropic-sdk-typescript-Apache-2.0.txt'].join(', '));
+  const apache = await readable(path.join(root, 'docs/legal/licenses/anthropic-sdk-typescript-Apache-2.0.txt')) && /Apache License/.test(await read('docs/legal/licenses/anthropic-sdk-typescript-Apache-2.0.txt'));
+  check('licenses', licenses.every(Boolean) && apache, [...licenseFiles, 'docs/legal/licenses/anthropic-sdk-typescript-Apache-2.0.txt'].join(', '));
   check('changelog', /### Added/.test(changelog) && /### Changed/.test(changelog) && /### Fixed/.test(changelog) && /### Security/.test(changelog), 'required changelog sections');
 
   try {
@@ -189,11 +189,11 @@ export async function checkRelease(root) {
       read('README.zh-CN.md'),
       read('docs/getting-started.md'),
       read('docs/getting-started.zh-CN.md'),
-      read('THIRD_PARTY_NOTICES.zh-CN.md'),
+      read('docs/legal/THIRD_PARTY_NOTICES.zh-CN.md'),
       read('docs/integrations/careerops-bridge.zh-CN.md'),
       read('config/material-rules/us-resume-default.md'),
       read('config/material-rules/us-resume-default.zh-CN.md'),
-      read('CHANGELOG.zh-CN.md'),
+      read('docs/releases/CHANGELOG.zh-CN.md'),
       read('.github/ISSUE_TEMPLATE/bug.yml'),
       read('.github/ISSUE_TEMPLATE/dogfood.yml'),
       read('.github/pull_request_template.md'),

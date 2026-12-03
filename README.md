@@ -1,6 +1,6 @@
 # CAREER JOURNAL
 
-[简体中文](README.zh-CN.md) · [Getting Started](docs/getting-started.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[简体中文](README.zh-CN.md) · [Getting Started](docs/getting-started.md) · [Changelog](docs/releases/CHANGELOG.md) · [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md)
 
 A local-first job-search workspace for people and AI agents. CAREER JOURNAL keeps applications, recruiting evidence, submitted materials, and next actions together without sending the database to a hosted service.
 
@@ -76,7 +76,7 @@ The repository tells a compatible Agent how to configure the workspace from end 
 - [Profile, role scans, and assisted applying](docs/getting-started.md#profile-role-scans-and-assisted-applying)
 - [CareerOps bridge](docs/integrations/careerops-bridge.md)
 - [Product requirements](docs/superpowers/specs/2026-09-19-job-search-ops-prd-design.en.md)
-- [Release history](CHANGELOG.md)
+- [Release history](docs/releases/CHANGELOG.md)
 
 ## Acknowledgements
 
@@ -88,8 +88,8 @@ CAREER JOURNAL builds on other people's work. Thank you to:
 - [Tabler Icons](https://github.com/tabler/tabler-icons) by Paweł Kuna and contributors (MIT), the dashboard icons.
 - The public job-board APIs of Greenhouse, Lever, and Ashby, and the [SimplifyJobs](https://github.com/SimplifyJobs) internship lists (opt-in), read live on your machine.
 
-Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES).
+Full notices and license texts: [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md) and [licenses](docs/legal/licenses).
 
 ## Open source
 
-CAREER JOURNAL is released under the [MIT License](LICENSE). Third-party projects and preserved license texts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES).
+CAREER JOURNAL is released under the [MIT License](LICENSE). Third-party projects and preserved license texts are listed in [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md) and [licenses](docs/legal/licenses).

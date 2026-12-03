@@ -1,6 +1,6 @@
 # CAREER JOURNAL
 
-[English](README.md) · [使用指南](docs/getting-started.zh-CN.md) · [更新记录](CHANGELOG.zh-CN.md) · [第三方项目说明](THIRD_PARTY_NOTICES.zh-CN.md)
+[English](README.md) · [使用指南](docs/getting-started.zh-CN.md) · [更新记录](docs/releases/CHANGELOG.zh-CN.md) · [第三方项目说明](docs/legal/THIRD_PARTY_NOTICES.zh-CN.md)
 
 CAREER JOURNAL 是一款在本地运行的求职管理工具。你可以自己用，也可以交给 AI Agent 操作。它把投递记录、招聘邮件证据、实际提交的材料和下一步行动放在一起，数据库始终保存在你自己的电脑上。
 
@@ -76,7 +76,7 @@ flowchart TD
 - [个人资料、岗位扫描与代填申请](docs/getting-started.zh-CN.md#个人资料岗位扫描与代填申请)
 - [CareerOps 接口说明](docs/integrations/careerops-bridge.zh-CN.md)
 - [产品需求文档](docs/superpowers/specs/2026-09-19-job-search-ops-prd-design.md)
-- [版本更新记录](CHANGELOG.zh-CN.md)
+- [版本更新记录](docs/releases/CHANGELOG.zh-CN.md)
 
 ## 致谢
 
@@ -88,8 +88,8 @@ CAREER JOURNAL 建立在别人的成果之上，感谢：
 - [Tabler Icons](https://github.com/tabler/tabler-icons)，作者 Paweł Kuna 及贡献者（MIT），仪表盘图标。
 - Greenhouse、Lever、Ashby 的公开招聘接口，以及 [SimplifyJobs](https://github.com/SimplifyJobs) 实习列表（需手动开启），都在你自己的电脑上实时读取。
 
-完整声明和许可证原文见 [第三方项目说明](THIRD_PARTY_NOTICES.zh-CN.md) 和 [LICENSES](LICENSES)。
+完整声明和许可证原文见 [第三方项目说明](docs/legal/THIRD_PARTY_NOTICES.zh-CN.md) 和 [licenses](docs/legal/licenses)。
 
 ## 开源说明
 
-CAREER JOURNAL 使用 [MIT License](LICENSE) 发布。项目使用的第三方开源成果及其许可证见 [第三方项目说明](THIRD_PARTY_NOTICES.zh-CN.md) 和 [LICENSES](LICENSES)。
+CAREER JOURNAL 使用 [MIT License](LICENSE) 发布。项目使用的第三方开源成果及其许可证见 [第三方项目说明](docs/legal/THIRD_PARTY_NOTICES.zh-CN.md) 和 [licenses](docs/legal/licenses)。

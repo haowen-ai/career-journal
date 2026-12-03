@@ -12,5 +12,5 @@
 
 ## Versioning / 版本管理
 
-- [ ] `CHANGELOG.md` and `CHANGELOG.zh-CN.md` updated when behavior changed / 行为变更时已更新中英文日志
+- [ ] `docs/releases/CHANGELOG.md` and `docs/releases/CHANGELOG.zh-CN.md` updated when behavior changed / 行为变更时已更新中英文日志
 - [ ] Version bump selected according to SemVer / 已按 SemVer 选择版本增量
