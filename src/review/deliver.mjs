@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createApplication } from '../commands/application.mjs';
-import { bindApplication, submittedApplicationIndex, submittedDuplicate, identityOptionsOf, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG, sameTitleSubmitted, SAME_TITLE_HOLD } from '../funnel/identity.mjs';
+import { aliasesFor, bindApplication, reconcileAliases, submittedApplicationIndex, submittedDuplicate, identityOptionsOf, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG, sameTitleSubmitted, SAME_TITLE_HOLD } from '../funnel/identity.mjs';
 import { SUBMITTED_STATUSES } from '../funnel/contract.mjs';
 import { recordEvent } from '../domain/events.mjs';
 import { atomic, assertFence, claimItem } from './lease.mjs';
@@ -242,6 +242,14 @@ export function deliver(db, { postingId, verdict, fence, now, policy = {}, fresh
     else if (app?.status === 'prepared') { action = 'prepared'; held = false; }
     else {
       if (!app && value.decision !== 'not_eligible' && value.decision !== 'dropped') {
+        // Nightly 2026-12-03: a posting row whose own URL or requisition is already recorded on another posting is that
+        // posting. It is merged (its review closed, the other review kept by the identity rules) before an application
+        // exists; it never gets an application of its own, and a contradiction is held by the identity rules.
+        const own = reconcileAliases(db, postingId, aliasesFor({ company: posting.company, url: /^https?:/.test(posting.canonical_url) ? posting.canonical_url : `https://${posting.canonical_url}` }, identity), { now, fence, ...identity });
+        if (own.action === 'bound' || own.action === 'quarantined') {
+          logReview(db, postingId, { now, kind: 'delivery', payload: { action: own.action === 'bound' ? 'merged' : 'identity_conflict', boundTo: own.boundTo ?? null } });
+          return { action: own.action === 'bound' ? 'merged' : 'identity_conflict', applicationId: null };
+        }
         app = createApplication(db, { company: posting.company, role: posting.title, jobUrl: /^https?:/.test(posting.canonical_url) ? posting.canonical_url : `https://${posting.canonical_url}`, externalId: `posting:${postingId}`, companyAliases: identity.companyAliases, jobIdFormats: identity.jobIdFormats }, now);
         const bound = bindApplication(db, app.id, { now, ...identity });
         if (bound.action === 'conflict' || bound.postingId !== postingId) throw new Error('Delivery identity conflict');
