@@ -72,8 +72,8 @@ test('the shared contract example from the implementation plan validates', () =>
       exclusions: ['no-return-offer'],
     },
     candidate: {
-      degree: { level: 'masters', major: '[redacted]', graduation: '2027-12' },
-      authorization: { status: 'permanent-resident', needsSponsorship: false },
+      degree: { level: 'masters', major: 'Statistics', graduation: '2028-05' },
+      authorization: { status: 'citizen', needsSponsorship: false },
     },
     materials: {
       resumePath: null,
@@ -580,7 +580,7 @@ test('the profile schema accepts extra Simplify list links and locations limited
   profile.sources.simplify = { enabled: true, url: 'https://example.com/listings.json', urls: ['https://example.com/off-season.json'] };
   profile.search.locations = [
     { label: 'New York, NY', match: ['new york'], seasons: ['summer'] },
-    { label: 'Chicago, IL', match: ['chicago', '[redacted]'] },
+    { label: 'Chicago, IL', match: ['chicago', 'oak park'] },
   ];
   assert.deepEqual(validateProfile(profile), { ok: true, errors: [] });
   assert.equal(hasScanSource({ ...profile, sources: { ...profile.sources, simplify: { enabled: true, url: null, urls: ['https://example.com/a.json'] } } }), true);

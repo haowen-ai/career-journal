@@ -1,4 +1,4 @@
-// Same-title grouping in the review worker (user, 2026-11-09), worker-level cases: representative first, copy only
+// Same-title grouping in the review worker, worker-level cases: representative first, copy only
 // for the same role text, location codes never copied, user actions kept, window. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';

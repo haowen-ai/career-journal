@@ -13,14 +13,14 @@
 
 ## 2. Why
 
-In late September 2026 the author used Agents to submit about 80 Summer 2027 internship applications. The flow works:
+A working prototype already runs this flow with Agents for internship applications:
 
 - Scan newly opened roles every day, filter by direction, location, degree, and work authorization, and queue them by fit.
 - An Agent takes 5 roles at a time and fills each form in its own tab of the user's Chrome, stopping before submit.
 - The user signs in, enters codes, ticks consent boxes, signs, and clicks submit.
 - The Agent checks confirmation emails and marks the application as applied. Assessment invitations are recorded with their deadline and link.
 
-All of this lives only on the author's machine: the filling rules, answers sheet, per-site tips, and scan scripts hard-code the author's personal details. Nobody who clones the project can use them. 2.0 turns them into a general feature.
+All of this lived only in one private setup: the filling rules, answers sheet, per-site tips, and scan scripts hard-coded one person's details. Nobody who clones the project can use them. 2.0 turns them into a general feature.
 
 ## 3. Goals and non-goals
 
@@ -79,11 +79,11 @@ Runs after the existing onboarding (mailbox, schedules, doctor) passes. Each rou
 
 | Question | Used for | Example |
 |---|---|---|
-| Internship or full-time, which season | Scan only this season | Summer 2027 internship |
+| Internship or full-time, which season | Scan only this season | Summer internship |
 | Directions, primary vs secondary | Filtering and fit | Primary: AI / ML / data; secondary: quant |
-| Locations in order; remote OK? | Filtering and office choice | NYC > Seattle > Bay Area > US remote |
-| Degree, major, graduation date | Drop undergrad-only, PhD-only, or out-of-window roles | MS, graduating December 2027 |
-| Work authorization | Drop citizenship or clearance roles; answer sponsorship questions | Green card, no sponsorship |
+| Locations in order; remote OK? | Filtering and office choice | Boston > Austin > US remote |
+| Degree, major, graduation date | Drop undergrad-only, PhD-only, or out-of-window roles | BS, graduating May 2028 |
+| Work authorization | Drop citizenship or clearance roles; answer sponsorship questions | US citizen, no sponsorship |
 | Hard exclusions | Filtering | Roles that explicitly offer no return offer |
 
 ### Round 2: materials

@@ -80,6 +80,45 @@ export function findPersonalData(text) {
   return findings.sort((left, right) => left.line - right.line);
 }
 
+// Owner-specific terms (names, handles, schools, employers ...) never live in the repository. A
+// maintainer may keep them in a private newline-separated file outside the repository and point
+// CAREER_JOURNAL_PRIVATE_TERMS at it; blank lines and lines starting with # are ignored. Returns
+// null when no file is configured or the file is missing, so public checkouts skip the check.
+export async function loadPrivateTerms(file = process.env.CAREER_JOURNAL_PRIVATE_TERMS) {
+  if (!file) return null;
+  let content;
+  try { content = await readFile(file, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  return content.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+}
+
+// Case-insensitive plain substring matches. Findings carry an index into the term list, never
+// the term itself, so release logs do not repeat private values.
+export function findPrivateTerms(text, terms) {
+  const lower = text.toLowerCase();
+  const findings = [];
+  terms.forEach((term, termIndex) => {
+    const needle = term.toLowerCase();
+    for (let index = lower.indexOf(needle); index !== -1; index = lower.indexOf(needle, index + needle.length)) {
+      findings.push({ kind: 'private-term', termIndex, line: lineAt(text, index), masked: `term #${termIndex + 1}` });
+    }
+  });
+  return findings.sort((left, right) => left.line - right.line);
+}
+
+export async function privateTermFindings(root, terms, files) {
+  const findings = [];
+  if (!terms?.length) return findings;
+  for (const file of files ?? await candidateFiles(root)) {
+    const content = await readFile(path.join(root, file));
+    if (content.includes(0)) continue;
+    for (const finding of findPrivateTerms(content.toString('utf8'), terms)) findings.push({ file, ...finding });
+  }
+  return findings;
+}
+
 // Every tracked or unignored text file; binary files (any NUL byte) are skipped.
 export async function personalDataFindings(root, files) {
   const findings = [];
@@ -292,12 +331,18 @@ export async function checkRelease(root) {
 
   const files = await candidateFiles(root);
   const textFiles = files.filter((file) => /\.(?:mjs|js|json|md|yml|yaml|txt|html|css)$/.test(file));
-  let retiredOwnerFile = null;
-  const retiredOwner = ['[redacted]', '0811'].join('');
-  for (const file of textFiles) {
-    if ((await read(file)).includes(retiredOwner)) { retiredOwnerFile = file; break; }
-  }
-  check('owner-namespace', retiredOwnerFile === null, retiredOwnerFile ?? 'all tracked public references use haowen-ai');
+  try {
+    const terms = await loadPrivateTerms();
+    if (terms === null) {
+      check('private-terms', true, 'skipped: CAREER_JOURNAL_PRIVATE_TERMS is not set or the file is missing');
+    } else {
+      const found = await privateTermFindings(root, terms, files);
+      const listed = found.slice(0, 10).map((item) => `${item.file}:${item.line} ${item.masked}`);
+      check('private-terms', found.length === 0, found.length
+        ? `${found.length} finding(s): ${listed.join('; ')}${found.length > listed.length ? '; ...' : ''}`
+        : `none of ${terms.length} private terms found in tracked files`);
+    }
+  } catch (error) { check('private-terms', false, error.message); }
   const secretPatterns = [
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
     /\b(?:sk|ghp|github_pat)_[A-Za-z0-9_-]{20,}\b/,

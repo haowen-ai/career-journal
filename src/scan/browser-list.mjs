@@ -1,8 +1,8 @@
-// Browser fallback for company lists the scan could not fetch (user 2026-11-09).
+// Browser fallback for company lists the scan could not fetch.
 //
 // A scan records a CareerOps entry whose list could not be read as a partition with status
 // `error`, and one that was read only in part (a page cap, a failed later page) as `partial`
-// (user 2026-11-13: partial lists get a browser read too). The nightly reviewer opens that company's careers page in a browser, searches it for
+// (partial lists get a browser read too). The nightly reviewer opens that company's careers page in a browser, searches it for
 // student roles, and hands the rows it read to `scan attach`. The rows are ingested like any other
 // batch and judged by the same code; nothing here decides eligibility.
 //

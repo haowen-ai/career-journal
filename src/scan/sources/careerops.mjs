@@ -93,7 +93,7 @@ function spooledBatch(directory, source, spoolFile) {
 }
 
 // With `onBatch`, each spooled entry is handed over as a batch the moment the bridge reports it finished
-// (user 2026-11-09: a finished company is stored at once, not after the slowest one), and the returned
+// (a finished company is stored at once, not after the slowest one), and the returned
 // `batches` leave those entries out; `sources` still lists every partition. An error thrown by onBatch
 // stops the fetch and is thrown from here.
 // `knownListings` ({ partition: Set(listing ids) }): written to the spool folder for the bridge, whose providers

@@ -239,7 +239,7 @@ export function entryHost(entry = {}) {
 
 // portals.yml `keyword_search: { terms: [...], min_total: N }` tells every provider that supports it
 // to read a board bigger than `min_total` jobs through the site's own keyword search, one query per
-// term, instead of paging the whole board (user 2026-11-09: 「可以直接在他们官网做筛选」). An entry
+// term, instead of paging the whole board. An entry
 // keeps its own `keywords` / `keyword_min_total`; `keywords: false` turns the search off for it.
 // `keyword_search.providers.<id>.terms` overrides the term list for one provider (Workday's full-text
 // search matches "co-op" in almost every posting, so it gets a list without it).
@@ -252,7 +252,7 @@ export function withKeywordDefaults(entry = {}, portals = {}, providerId = null)
   const terms = Array.isArray(perProvider?.terms) ? perProvider.terms : defaults.terms;
   if (!Array.isArray(entry.keywords) && Array.isArray(terms) && terms.length) out.keywords = terms.map(String);
   // `providers.<id>.min_total` overrides the shared threshold for one provider; 0 means every board of that
-  // provider is searched, however small (user 2026-12-02 「都先筛再读」 for Workday, which rate-limits per IP).
+  // provider is searched, however small (filter first, then read; Workday rate-limits per IP).
   const minTotal = perProvider && Object.hasOwn(perProvider, 'min_total') ? perProvider.min_total : defaults.min_total;
   if (out.keyword_min_total == null && positive(minTotal)) out.keyword_min_total = positive(minTotal);
   // The site facet values that count as student roles: plain words the providers escape and match as whole

@@ -106,7 +106,7 @@ export function builtinFetcher({ fetchImpl = globalThis.fetch, timeoutMs = 30000
   } };
 }
 
-// Eightfold careers sites (<tenant>.eightfold.ai, or an employer domain such as careers.qualcomm.com) link a job as
+// Eightfold careers sites (<tenant>.eightfold.ai, or an employer domain such as careers.example.com) link a job as
 // /careers/job/<pid>; the employer's own job id (display_job_id, ats_job_id) is only in the apply API. A failed or
 // non-Eightfold answer gives no ids and changes nothing else.
 async function eightfoldIds(value, read) {

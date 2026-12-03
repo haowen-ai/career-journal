@@ -20,18 +20,50 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 
 ![English CAREER JOURNAL dashboard showing synthetic example applications](docs/assets/dashboard-preview.en.png)
 
-*Real browser capture with synthetic big-company examples. Company names are illustrative and do not represent real applications, outcomes, affiliations, or endorsements. No personal data is included.*
+*Real browser capture with synthetic examples: the summary cards, where every submitted application went, and the fit filter (All / High / Medium / Low) with the "which fit level works better" comparison. Company names are illustrative and do not represent real applications, outcomes, affiliations, or endorsements. No personal data is included.*
 
 ## What it does
 
 - Tracks each application, status change, deadline, interview, and next action
 - Keeps your job-search profile and form answers on your computer, never in the repository
 - Scans official job boards by your own criteria, verifies each posting, and queues roles by fit
+- Rates every role and every submitted application high, medium, or low fit against your profile, then shows which level actually leads to interviews; the fit filter defaults to All, so you can ignore it
 - Fills application forms in your own browser, including authorized typed e-signatures, and stops before submit: you sign in, enter codes, consent, review, and click submit yourself
 - Imports existing applications from a bounded mailbox review, files, spreadsheets, or a guided interview after the user confirms the proposed records
 - Discovers signed-in mail accounts, then reads the one or more accounts the user selects in read-only mode
 - Keeps generated drafts, verified files, and the exact submitted resume or cover letter distinct
 - Runs locally with SQLite and a browser dashboard at `http://career-journal.localhost:<port>`
+
+## How it works: what the AI does, where you step in
+
+```mermaid
+flowchart TD
+  subgraph night["Every night, unattended (AI)"]
+    S["Scan official job boards<br/>with your criteria"] --> F["Read each posting<br/>from its official page"]
+    F --> J["AI judge checks the posting<br/>against your rules and facts"]
+    J --> D{"Decision"}
+    M["Read-only mail check"] --> E["Record replies:<br/>assessment, interview, rejection"]
+  end
+  D -->|"not eligible"| X["Skipped, reason kept"]
+  D -->|"eligible"| Q["Queue, with fit<br/>high / medium / low"]
+  D -->|"unclear"| H["Question held for you"]
+  H --> U1(["You: apply or skip, with a reason"])
+  U1 --> Q
+  Q --> U2(["You: pick a batch"])
+  U2 --> A["AI agents fill the forms<br/>in your own browser"]
+  A --> U3(["You: sign in, codes, CAPTCHA,<br/>review and submit"])
+  U3 --> T["Application recorded"]
+  E --> T
+  T --> B["Dashboard: status flow,<br/>filter and compare by fit"]
+  B --> U4(["You: see which fit level gets interviews,<br/>change a rule"])
+  U1 -. "your answer becomes a rule" .-> R[("Your profile and rules,<br/>on your computer only")]
+  U4 -.-> R
+  R -.-> J
+  classDef human fill:#fff4d6,stroke:#b7791f,color:#3d2c00
+  class U1,U2,U3,U4 human
+```
+
+Rounded yellow boxes are the human steps; everything else runs without you. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Your answers, and what the dashboard shows about which fit level actually leads to interviews, go back into your rules, so the next night judges the way you would.
 
 ## Built for Agent workflows
 

@@ -1,4 +1,4 @@
-// Role-direction regressions for the user rule of 2026-10-29: a lead's direction must be AI / machine learning /
+// Role-direction regressions for the role-direction rule: a lead's direction must be AI / machine learning /
 // data science / data analytics, or a data-heavy product/tech PM. On the live queue the judge's function check let a
 // buyer internship, a property-claims internship, operations, generic project management and generic software
 // engineering roles through as eligible (several rated high fit), and the user skipped them by hand.

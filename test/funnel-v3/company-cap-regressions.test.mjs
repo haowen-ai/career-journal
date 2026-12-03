@@ -1,4 +1,4 @@
-// Company cap regressions for the user rule of 2026-10-27, 「同一家公司3个月最多投递5个」: at most five applications
+// Company cap regressions for the per-company cap rule: at most five applications
 // per company in any rolling 90 days. On the live queue, companies already over that count still had open leads
 // reaching the queue, and the user skipped them by hand.
 // Rulings:
@@ -355,7 +355,7 @@ test('[B] the cap comes from review policy and is not a judge dependency: adding
   assert.equal(reviewOf(db, 'p-free-a').state, 'done');
 });
 
-// 2026-11-10 dedup fix (plan intern-scan/plans/2026-11-10-dedup-fix.md): the aliases of company-overrides.json reach the
+// Dedup fix: the aliases of company-overrides.json reach the
 // cap through withOverrides, so every spelling of one company counts toward the same cap (and queue list's company load).
 test('[A] the company cap counts submissions under every alias of a company', async () => {
   const { withOverrides, emptyOverrides } = await import('../../src/review/overrides.mjs');

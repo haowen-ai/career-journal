@@ -1,4 +1,4 @@
-// Term + location gate (user, 2026-11-12): a title that states only a non-summer term of one configured window and
+// Term + location gate: a title that states only a non-summer term of one configured window and
 // complete, specific US places all outside that window's states is settled term_or_area before any fetch; held
 // browser_review rows produced by the worker's fetch-failure path are taken over, nothing else. Synthetic data only.
 import test from 'node:test';

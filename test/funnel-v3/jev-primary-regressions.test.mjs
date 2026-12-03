@@ -1,4 +1,4 @@
-// Red tests for the user ruling of 2026-10-27, "直接用 jev 做判断": Jev is the primary judge of the screening funnel.
+// Red tests for the rule that Jev is the primary judge of the screening funnel.
 // Today every fetched posting goes to the Codex primary tier (a paid attempt), Jev is only a second opinion on its
 // verdicts, and `review eval` measures that chain. The split-question experiment (37 real cases) gave no false
 // accepts and no false rejects with the thresholds below, leaving 6 cases in between.

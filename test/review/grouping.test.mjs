@@ -1,4 +1,4 @@
-// Same-title grouping (user, 2026-11-09): one posting published at many locations is judged once. Synthetic data only.
+// Same-title grouping: one posting published at many locations is judged once. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, insertPosting, insertReview, reviewOf, seedApplication, fakeJudge, fakeFetcher, T0, at } from '../../test-utils/funnel-v3.mjs';

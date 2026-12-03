@@ -233,7 +233,7 @@ test('a location limited to summer roles does not admit off-season roles, and co
     search: {
       locations: [
         { label: 'New York, NY', match: ['new york'], seasons: ['summer'] },
-        { label: 'Chicago area', match: ['chicago', '[redacted]'] },
+        { label: 'Chicago area', match: ['chicago', 'oak park'] },
       ],
     },
   });
@@ -247,6 +247,6 @@ test('a location limited to summer roles does not admit off-season roles, and co
   assert.equal(rankLocation(role(), wanted).locRank, 1, 'a role with no term information keeps every location');
   assert.match(rankLocation(role({ terms: ['Spring 2027'] }), wanted).reason,
     /^location: New York, NY matches none of the profile locations for off-season roles \(Chicago area\)$/);
-  assert.equal(rankLocation(role({ title: 'Data Co-op', locations: ['[redacted], IL'] }), wanted).locRank, 2);
+  assert.equal(rankLocation(role({ title: 'Data Co-op', locations: ['Oak Park, IL'] }), wanted).locRank, 2);
   assert.equal(rankLocation(role({ title: 'Data Co-op', locations: ['Remote - US'] }), wanted).locRank, 3, 'remote follows search.remoteOk for every term');
 });

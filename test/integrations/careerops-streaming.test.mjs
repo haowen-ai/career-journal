@@ -1,4 +1,4 @@
-// Component F (user 2026-11-09): each CareerOps entry is handed over the moment its fetch finishes,
+// Component F: each CareerOps entry is handed over the moment its fetch finishes,
 // through every hop (worker -> middle hop -> parent), instead of after the slowest entry. Synthetic data
 // only; no network: the providers below are local fakes in a temporary CareerOps root.
 import test from 'node:test';

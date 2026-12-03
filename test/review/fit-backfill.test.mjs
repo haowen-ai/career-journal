@@ -1,4 +1,4 @@
-// User 2026-12-03: 「绝对不可以有任何未评价的」 — every submitted application gets a fit level.
+// Every submitted application gets a fit level; none may stay unrated.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, fakeJudge, T0 } from '../../test-utils/funnel-v3.mjs';

@@ -13,8 +13,8 @@ const parseUrl = (value) => {
 export function canonicalUrl(value) {
   const url = parseUrl(value);
   if (!url) return null;
-  // `domain` only picks the tenant of an Eightfold careers site (careers.qualcomm.com/careers/job/<pid>?domain=qualcomm.com):
-  // the same posting is linked with and without it (2026-11-30, Qualcomm [redacted]).
+  // `domain` only picks the tenant of an Eightfold careers site (careers.<employer>.com/careers/job/<pid>?domain=<employer>.com):
+  // the same posting is linked with and without it.
   const query = new URLSearchParams([...url.searchParams].filter(([key]) => !/^(?:utm_.*|gh_src|ref|source|src|lever-source|lever-origin|iis|iisn|icims|trk|domain)$/i.test(key)));
   query.sort();
   return `${url.host.toLowerCase().replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${query.size ? `?${query}` : ''}${url.hash.startsWith('#/') ? url.hash : ''}`;
@@ -63,8 +63,8 @@ export function identityOptionsOf(policy = {}, companyAliases = undefined) {
 
 const compiled = new Map();
 const pattern = (source) => { if (!compiled.has(source)) compiled.set(source, new RegExp(source)); return compiled.get(source); };
-// The job id of a URL in a verified, configured format (plan 2026-11-10: Google "/results/<id>-<slug>", Qualcomm
-// "?pid=<id>", Eightfold "/careers/job/<id>"), or null. Only configured hosts count: no generic guessing in code.
+// The job id of a URL in a verified, configured format (for example a "/results/<id>-<slug>" path,
+// a "?pid=<id>" parameter, Eightfold "/careers/job/<id>"), or null. Only configured hosts count: no generic guessing in code.
 export function configuredJobId(value, jobIdFormats = []) {
   if (!jobIdFormats?.length) return null;
   const url = parseUrl(value);
@@ -460,7 +460,7 @@ export function submittedApplicationIndex(db, { companyAliases, jobIdFormats } =
   const postingsOf = db.prepare('SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL');
   for (const app of apps) {
     const keys = submissionKeys(applicationRecord(app), { companyAliases, jobIdFormats });
-    // 2026-11-30 (AECOM [redacted]): a submitted role's employer requisition id read at fetch time counts too, also
+    // A submitted role's employer requisition id read at fetch time counts too, also
     // for an application row that has no job_url.
     for (const posting of postingsOf.all(app.id)) keys.push(...storedCompanyReqs(db, posting.id, { companyAliases, jobIdFormats }));
     for (const key of keys) if (!identities.has(key)) identities.set(key, app.id);
@@ -543,7 +543,7 @@ export function suspectedDuplicates(db, record, { identityOptions = {}, duplicat
   }
   return result.sort((a, b) => b.similarity - a.similarity || String(a.applicationId).localeCompare(String(b.applicationId)));
 }
-// 2026-11-30 (Qualcomm, Amgen [redacted], AECOM): a suspect whose normalised title is the same as a submitted
+// A suspect whose normalised title is the same as a submitted
 // application's (flagSimilarity 1 with the configured noise words, and no conflicting year) is not queued: delivery
 // holds it for review (code SAME_TITLE_HOLD) until the user resolves it. It is never withdrawn or merged on the title
 // alone (root cause 5 of plan 2026-11-10 stands). A year in both titles must be the same year.

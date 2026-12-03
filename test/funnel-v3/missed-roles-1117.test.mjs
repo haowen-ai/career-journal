@@ -208,7 +208,7 @@ const VOIDED = ['company_cap', 'Company cap', 'Role direction not AI/ML/DS/DA'];
 test('[2f] queue reopen is a dry run by default and writes nothing', async () => {
   const { reopenVoidedWithdrawals } = await reopenModule();
   const db = freshDb();
-  const app = userRuleSkip(db, 'p-dry', 'Role direction not AI/ML/DS/DA (user rule 2026-10-29): sales');
+  const app = userRuleSkip(db, 'p-dry', 'Role direction not AI/ML/DS/DA (user rule): sales');
   const before = eventsOf(db, app.id).length;
   const report = reopenVoidedWithdrawals(db, { reasons: VOIDED, provenance: PROVENANCE, now: at(0) });
   assert.equal(report.dryRun, true);
@@ -221,9 +221,9 @@ test('[2f] queue reopen is a dry run by default and writes nothing', async () =>
 test('[2g/2h/2k] queue reopen --apply hands voided-rule withdrawals to review; an eligible verdict restores the lead', async () => {
   const { reopenVoidedWithdrawals } = await reopenModule();
   const db = freshDb();
-  const direction = userRuleSkip(db, 'p-direction', 'Role direction not AI/ML/DS/DA (user rule 2026-10-29): strategy');
+  const direction = userRuleSkip(db, 'p-direction', 'Role direction not AI/ML/DS/DA (user rule): strategy');
   const cap = userRuleSkip(db, 'p-cap', 'Company cap (5 per company per 90 days): Example Cards already has 5');
-  const noReview = userRuleSkip(db, 'p-noreview', 'Company cap: user rule 2026-10-27 max 5', { review: false });
+  const noReview = userRuleSkip(db, 'p-noreview', 'Company cap: user rule max 5', { review: false });
   const report = reopenVoidedWithdrawals(db, { reasons: VOIDED, provenance: PROVENANCE, now: at(0), apply: true });
   assert.equal(report.reopened, 3, JSON.stringify(report));
   for (const [app, id] of [[direction, 'p-direction'], [cap, 'p-cap'], [noReview, 'p-noreview']]) {
@@ -251,7 +251,7 @@ test('[2g/2h/2k] queue reopen --apply hands voided-rule withdrawals to review; a
 test('[2i/2j] queue reopen leaves personal user decisions, later user actions and submitted applications alone', async () => {
   const { reopenVoidedWithdrawals } = await reopenModule();
   const db = freshDb();
-  const amex = userRuleSkip(db, 'p-amex', 'User 2026-10-27: [redacted] applications, apply to others');
+  const personalDecision = userRuleSkip(db, 'p-personal', 'User decision: enough Example Corp applications, apply to others');
   const marked = userRuleSkip(db, 'p-marked', 'Company cap USER declined this one too', { role: 'Marked Intern' });
   const later = userRuleSkip(db, 'p-later', 'Company cap: Example Cards already has 5', { role: 'Later Intern' });
   recordEvent(db, { id: 'later-note', applicationId: later.id, type: 'user_note', observedAt: at(-1), recordedAt: at(-1), title: 'note', note: 'keep it closed', source: { actor: 'user', kind: 'manual' } });
@@ -271,8 +271,8 @@ test('[2i/2j] queue reopen leaves personal user decisions, later user actions an
   const report = reopenVoidedWithdrawals(db, { reasons: ['Company cap', 'Role direction not AI/ML/DS/DA'], provenance: { ...PROVENANCE, userDeclineMarkers: ['USER declined', 'Company cap USER'] }, now: at(0), apply: true });
   assert.equal(report.reopened, 0, JSON.stringify(report));
   assert.equal(report.skipped.user_withdrawal, 3, JSON.stringify(report));
-  for (const app of [amex, marked, later, applied, viaApply, manual, explicit]) assert.equal(appRow(db, app.id).skip_owner, 'user', app.role);
-  assert.equal(reviewOf(db, 'p-amex').state, 'done');
+  for (const app of [personalDecision, marked, later, applied, viaApply, manual, explicit]) assert.equal(appRow(db, app.id).skip_owner, 'user', app.role);
+  assert.equal(reviewOf(db, 'p-personal').state, 'done');
 });
 
 // ===================================================================== 3 — student signal

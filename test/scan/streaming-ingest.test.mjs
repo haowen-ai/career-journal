@@ -1,4 +1,4 @@
-// Component F (user 2026-11-09): runScan writes a batch the collector hands over through onBatch at once,
+// Component F: runScan writes a batch the collector hands over through onBatch at once,
 // during collection, with the same counts and receipt as writing it after collection. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';

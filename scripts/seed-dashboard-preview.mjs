@@ -100,6 +100,38 @@ export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
     addEvent('Meta · Demo', 'demo-meta-applied', 'application_submitted', ...eventCopy.submitted, '2026-09-15T17:00:00Z', 'applied');
     addEvent('Tesla · Demo', 'demo-tesla-ready', 'materials_prepared', ...eventCopy.materials, '2026-09-14T16:00:00Z', 'prepared');
 
+    // Fit levels, and a synthetic history of older applications so the status flow, its fit filter and the
+    // "which fit level works better" comparison have something to show. Fictional companies, all marked Demo.
+    const setFit = db => (id, fit) => db.prepare('UPDATE applications SET fit=? WHERE id=?').run(fit, id);
+    const fitOf = setFit(context.db);
+    for (const [company, fit] of [['Apple · Demo', 'high'], ['Google · Demo', 'high'], ['Microsoft · Demo', 'medium'],
+      ['NVIDIA · Demo', 'high'], ['Amazon · Demo', 'medium'], ['Meta · Demo', 'low'], ['Tesla · Demo', 'high']]) fitOf(records.get(company).id, fit);
+    const history = [
+      ['high', 24, { interview: 4, assessment: 3, rejected: 9 }],
+      ['medium', 22, { interview: 2, assessment: 3, rejected: 9 }],
+      ['low', 20, { interview: 0, assessment: 2, rejected: 10 }],
+    ];
+    const names = ['Northwind', 'Contoso', 'Fabrikam', 'Tailspin', 'Woodgrove', 'Litware', 'Adventure Works', 'Wide World',
+      'Proseware', 'Lucerne', 'Fourth Coffee', 'Alpine Ski', 'Coho Vineyard', 'Graphic Design', 'Humongous', 'Margie Travel',
+      'Trey Research', 'Blue Yonder', 'City Power', 'Relecloud', 'VanArsdel', 'Wingtip', 'Datum', 'Bellows'];
+    const roles = ['Data Analyst Intern', 'Business Analyst Intern', 'Strategy Intern', 'Product Analyst Intern', 'Data Science Intern'];
+    let serial = 0;
+    for (const [fit, count, outcomes] of history) {
+      const statuses = Object.entries(outcomes).flatMap(([status, n]) => Array(n).fill(status));
+      for (let index = 0; index < count; index += 1) {
+        serial += 1;
+        const appliedAt = new Date(Date.parse('2026-08-20T15:00:00Z') - serial * 43_200_000).toISOString();
+        const record = createApplication(context.db, {
+          company: `${names[serial % names.length]} · Demo`,
+          role: `${roles[serial % roles.length]} ${serial}`,
+          externalId: `DEMO-H-${String(serial).padStart(3, '0')}`,
+          status: statuses[index] ?? 'applied',
+          appliedAt,
+        }, appliedAt);
+        fitOf(record.id, fit);
+      }
+    }
+
     await rm(sourceDir, { recursive: true, force: true });
     await mkdir(sourceDir, { recursive: true });
     for (const item of [
@@ -124,7 +156,7 @@ export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
       });
     }
 
-    return { home, applications: applications.length };
+    return { home, applications: applications.length + serial };
   } finally {
     context.db.close();
     await rm(sourceDir, { recursive: true, force: true });

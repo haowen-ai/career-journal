@@ -1,4 +1,4 @@
-// User 2026-12-03: the flow chart shows outcomes by fit level (high, medium, low, unrated) behind a filter that
+// The flow chart shows outcomes by fit level (high, medium, low, unrated) behind a filter that
 // defaults to All, so people who do not use fit never see the extra dimension.
 import test from 'node:test';
 import assert from 'node:assert/strict';

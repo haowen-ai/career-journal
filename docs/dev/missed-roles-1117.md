@@ -2,12 +2,12 @@
 
 Branch `fix/missed-roles-1117` from `main` d628c44. Baseline `npm test` 1259/1259.
 
-User rules this follows (apply-kit DECISIONS.md, 地点):
+Profile rules this follows (from the user's private profile, summarized generically):
 
-- Summer 2027: NYC, Seattle area, all of California, Chicago area, US remote.
-- Spring/fall/winter (non-summer): US remote or Chicago only; the location-exempt brand list does **not** relax this.
+- Summer terms: the profile's summer areas plus US remote.
+- Off-season terms (spring/fall/winter): only the profile's off-season areas or US remote; the location-exempt brand list does **not** relax this.
 - Location-exempt brands (`profile/location-exempt-brands.json`): a **summer** role at any US location is acceptable.
-- Company cap "5 per company per 90 days" voided 11/17; role direction "AI/ML/DS/DA only" (10/29) superseded 11/03 by the wider direction rule.
+- A per-company cap that the user later voided, and an earlier narrow role-direction rule superseded by a wider one.
 - Models decide, not the user: an open question at the final tier goes to the forced model decision, not to a user hold.
 
 ## 1. Exempt brand with no stated term stays `outside_area`
@@ -73,7 +73,7 @@ End state:
   The history stays; any user log written after the reopen (a new user decision) still wins. The SQL fragment
   (`reviewOwnershipJoins`), `userLoggedPostings` and `userDecided` use the same rule, so the scheduler, redecide,
   rejudge and ingest all see the reopened row as review work.
-- `skip_reason` that names a personal user decision ("[redacted] ...") is never matched because the
+- `skip_reason` that names a personal user decision ("enough Example Corp ...") is never matched because the
   caller passes only the voided rule prefixes; the marker check is a second guard.
 
 | # | Case | After |
@@ -86,7 +86,7 @@ End state:
 | 2f | reopen dry run | counts only, nothing written |
 | 2g | reopen --apply on a user-owned "Role direction ..." skip | event rule_voided, skip_owner review, review due with rejudge authorization |
 | 2h | then the review delivers eligible | application restored to lead |
-| 2i | reopen on "User 2026-10-27: [redacted] ..." with prefix not matching | not selected |
+| 2i | reopen on a personal user decision ("enough Example Corp ...") with prefix not matching | not selected |
 | 2j | reopen on a matching reason whose last status event is a later user withdrawal / applied app | skipped |
 | 2k | reopen when the posting has no review row | review row created due |
 | 2l | after reopen, the old `review_log` kind user row no longer makes the posting user-decided; a user log written after the reopen does |
@@ -119,7 +119,7 @@ reopen only through `review rejudge --code no_student_signal --reclassified` (ex
 ## 4. Data step (live DB, CLI only, after merge)
 
 1. `queue reopen --reason "company_cap" --reason "Company cap" --reason "Role direction not AI/ML/DS/DA"` dry run, then `--apply`.
-   Not reopened: "User 2026-10-27: [redacted] ..." and other personal user decisions.
+   Not reopened: personal user decisions such as "enough Example Corp ...".
 2. Requeue the exempt-brand null-term `outside_area` postings: `review rejudge --code outside_area --exempt-term`
    (new filter: company location-exempt, and the stored outside_area evidence has a US office and no term), dry run then
    `--apply`. The nightly judges them; no review run here.

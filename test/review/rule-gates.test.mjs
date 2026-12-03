@@ -1,4 +1,4 @@
-// Screening redesign amendment G (user, 2026-11-09): pre-fetch title and location gates on due reviews, their
+// Screening redesign amendment G: pre-fetch title and location gates on due reviews, their
 // provenance and re-plan on a config change, and the escalation routing of quoted primary rejections. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';

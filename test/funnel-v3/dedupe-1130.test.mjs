@@ -1,6 +1,6 @@
-// Duplicate regressions from the 2026-11-30 apply queue. Three leads reached the queue although the user had already
+// Duplicate regressions: three leads could reach the queue although the user had already
 // submitted the same role; each was only flagged suspected_duplicate:<applied id>, and the flag does not keep a lead
-// out of the queue. Live shapes (names and ids synthetic; hosts and URL/API shapes real):
+// out of the queue. Shapes (names, hosts and ids synthetic; URL/API shapes realistic):
 //   E1 Eightfold careers site: the applied row has only the employer's job id (external_id, no job_url). New links
 //      are /careers/job/<pid> with and without ?domain=; the pid is not the job id, which only the Eightfold apply API
 //      gives (display_job_id / ats_job_id).
@@ -31,7 +31,7 @@ const delivery = async () => ({
   ...(await load('L2', './src/review/lease.mjs', ['claimItem'])),
 });
 const DUPLICATE_CHECK = Object.freeze({
-  jobIdUrlFormats: [{ host: 'careers.qualcomm.com', path: '^/careers/job$', param: 'pid', id: '^\\d{6,}$' }],
+  jobIdUrlFormats: [{ host: 'careers.examplechips.com', path: '^/careers/job$', param: 'pid', id: '^\\d{6,}$' }],
   flagTitleNoiseWords: ['intern', 'internship', 'coop', 'co-op', 'summer', 'fall', 'winter', 'spring', 'autumn', 'program', 'programme'],
   flagSimilarity: 0.6,
   leadFlagSimilarity: 1,
@@ -54,11 +54,11 @@ async function deliverWith(db, postingId, policy, { verdict = ELIGIBLE, now = T0
 // ===================================================================== (a) canonical URL
 
 test('[A] the Eightfold domain parameter is not part of a job link: both canonical URLs drop it and the two links are one posting (dedupe E1a)', () => {
-  const bare = 'https://careers.qualcomm.com/careers/job/[redacted]';
+  const bare = 'https://careers.examplechips.com/careers/job/991540590242';
   const tenant = `${bare}?domain=examplechips.com`;
   assert.equal(funnelCanonicalUrl(tenant), funnelCanonicalUrl(bare));
   assert.equal(scanCanonicalUrl(tenant), scanCanonicalUrl(bare));
-  assert.equal(funnelCanonicalUrl('https://careers.qualcomm.com/careers/job?domain=examplechips.com&pid=[redacted]'), 'careers.qualcomm.com/careers/job?pid=[redacted]', 'other parameters stay');
+  assert.equal(funnelCanonicalUrl('https://careers.examplechips.com/careers/job?domain=examplechips.com&pid=991540590242'), 'careers.examplechips.com/careers/job?pid=991540590242', 'other parameters stay');
   const db = freshDb();
   const first = resolvePosting(db, record({ source: 'careerops', sourceId: 'cj-1', partition: 'careerops:chips', company: 'Example Chips', title: 'ML Engineering Internship - Summer 2027', url: tenant }), { now: T0 });
   const second = resolvePosting(db, record({ source: 'simplify', sourceId: 's-1', partition: 'simplify:list', company: 'Example Chips', title: 'ML Engineering Internship - Summer 2027', url: bare }), { now: T0 });
@@ -68,11 +68,11 @@ test('[A] the Eightfold domain parameter is not part of a job link: both canonic
 // ===================================================================== (b) employer requisition ids
 
 test('[A] employer ids from the fetcher become company_req aliases (dedupe E1b/E2b)', () => {
-  const aliases = aliasesFor({ company: 'Example Consulting', url: 'https://jobs.smartrecruiters.com/ExampleConsulting2/[redacted]-consulting-services-intern',
-    employerIds: ['[redacted]', '[redacted]'] }).map((item) => item.alias);
-  assert.ok(aliases.includes('company_req:exampleconsulting:[redacted]'), aliases.join(' '));
-  assert.ok(aliases.includes('company_req:exampleconsulting:[redacted]'), aliases.join(' '));
-  assert.ok(aliases.includes('company_req:exampleconsulting:[redacted]'), 'the posting id stays');
+  const aliases = aliasesFor({ company: 'Example Consulting', url: 'https://jobs.smartrecruiters.com/ExampleConsulting2/599000718512156-consulting-services-intern',
+    employerIds: ['J70719856', '0e5b7c2a-1111-4222-8333-444455556666'] }).map((item) => item.alias);
+  assert.ok(aliases.includes('company_req:exampleconsulting:J70719856'), aliases.join(' '));
+  assert.ok(aliases.includes('company_req:exampleconsulting:0e5b7c2a-1111-4222-8333-444455556666'), aliases.join(' '));
+  assert.ok(aliases.includes('company_req:exampleconsulting:599000718512156'), 'the posting id stays');
 });
 
 async function workerRun(db, pages, { now = T0 } = {}) {
@@ -90,89 +90,89 @@ test('[B] an Eightfold link whose fetched job id equals the employer id of an ap
   const title = 'Machine Learning & AI Engineering Internship - Summer 2027';
   const run = async (employerIds) => {
     const db = freshDb();
-    submitted(db, { id: 'applied-chips', company: 'Example Chips', role: title, externalId: '3095746' });
+    submitted(db, { id: 'applied-chips', company: 'Example Chips', role: title, externalId: '8062591' });
     bootstrapExisting(db, { provenance: PROVENANCE, now: T0 });
     const before = appliedState(db, 'applied-chips');
-    const url = 'https://careers.qualcomm.com/careers/job/[redacted]';
+    const url = 'https://careers.examplechips.com/careers/job/991540590242';
     ingestBatch(db, { runId: 'run-e1', source: 'careerops', partition: 'careerops:chips', now: T0, policy: SCREENING_POLICY, profile: PROFILE,
       records: [record({ source: 'careerops', sourceId: url, partition: 'careerops:chips', company: 'Example Chips', title, url })] });
     await workerRun(db, { [url]: officialPage(url, title, employerIds ? { employerIds } : {}) });
     return { db, before };
   };
-  const { db, before } = await run(['3095746']);
+  const { db, before } = await run(['8062591']);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM applications WHERE status = 'lead'").get().n, 0, `no lead: ${JSON.stringify(db.prepare('SELECT id,status,skip_reason FROM applications').all())}`);
   assert.equal(appliedState(db, 'applied-chips'), before, 'the submitted application is untouched');
-  const control = await run(['3095999']);
+  const control = await run(['8062666']);
   assert.equal(control.db.prepare("SELECT COUNT(*) n FROM applications WHERE status = 'lead'").get().n, 1, 'another employer job id is delivered');
 });
 
 test('[L2] a SmartRecruiters re-listing that shares the applied posting\'s refNumber is already_submitted; another refNumber is delivered (dedupe E2b)', async () => {
   const setup = (refNumber) => {
     const db = freshDb();
-    const appliedUrl = 'https://jobs.smartrecruiters.com/ExampleConsulting2/[redacted]-consulting-services-intern';
+    const appliedUrl = 'https://jobs.smartrecruiters.com/ExampleConsulting2/599000717286813-consulting-services-intern';
     submitted(db, { id: 'applied-sr', company: 'Example Consulting', role: 'Consulting Services Intern', url: appliedUrl });
     insertPosting(db, { id: 'p-sr-applied', company: 'Example Consulting', title: 'Consulting Services Intern', url: appliedUrl, applicationId: 'applied-sr',
-      aliases: [['company_req:exampleconsulting:[redacted]', 'company_req'], ['company_req:exampleconsulting:[redacted]', 'company_req']] });
-    const url = 'https://jobs.smartrecruiters.com/ExampleConsulting2/[redacted]-consulting-services-intern';
+      aliases: [['company_req:exampleconsulting:599000717286813', 'company_req'], ['company_req:exampleconsulting:J70719856', 'company_req']] });
+    const url = 'https://jobs.smartrecruiters.com/ExampleConsulting2/599000718512156-consulting-services-intern';
     insertPosting(db, { id: 'p-sr-new', company: 'Example Consulting', title: 'Consulting Services Intern', url,
-      aliases: [['company_req:exampleconsulting:[redacted]', 'company_req']] });
+      aliases: [['company_req:exampleconsulting:599000718512156', 'company_req']] });
     insertReview(db, { postingId: 'p-sr-new', stage: 'deliver' });
     // The fetch of the re-listing read its refNumber; the alias itself belongs to the applied posting, so only the
     // snapshot carries it for the new posting.
     db.prepare("INSERT INTO snapshots (id, posting_id, content_hash, fetched_at, final_url, http_status, method, identity_ok, fields_json, sections_json, text) VALUES ('s-sr-new', 'p-sr-new', 'h', ?, ?, 200, 'ats_api', 1, ?, '[]', 'Requirements: enrolled.')")
-      .run(T0, url, JSON.stringify({ title: 'Consulting Services Intern', requisitionId: '[redacted]', employerIds: [refNumber, 'f81a8b06-0000-4000-8000-000000000000'] }));
+      .run(T0, url, JSON.stringify({ title: 'Consulting Services Intern', requisitionId: '599000718512156', employerIds: [refNumber, 'f81a8b06-0000-4000-8000-000000000000'] }));
     return db;
   };
-  const db = setup('[redacted]');
+  const db = setup('J70719856');
   const count = applicationsCount(db);
   await deliverWith(db, 'p-sr-new', SCREENING_POLICY);
   assert.deepEqual([reviewOf(db, 'p-sr-new').decision, reviewOf(db, 'p-sr-new').code], ['not_eligible', 'already_submitted']);
   assert.equal(applicationsCount(db), count, 'no lead is created');
   assert.ok(reviewOf(db, 'p-sr-new').evidence_json.includes('applied-sr'), 'the evidence names the applied application');
-  const other = setup('J10999999');
+  const other = setup('J70666666');
   const result = await deliverWith(other, 'p-sr-new', SCREENING_POLICY);
   assert.equal(result.action, 'created', `another requisition is a new lead (${reviewOf(other, 'p-sr-new').code})`);
 });
 
 test('[B] the built-in fetcher reads SmartRecruiters refNumber/jobId and the Eightfold display job id as employerIds (dedupe E1b/E2b)', async () => {
-  const sr = 'https://jobs.smartrecruiters.com/ExampleConsulting2/[redacted]-consulting-services-intern';
-  const ef = 'https://careers.qualcomm.com/careers/job/[redacted]?domain=examplechips.com';
+  const sr = 'https://jobs.smartrecruiters.com/ExampleConsulting2/599000718512156-consulting-services-intern';
+  const ef = 'https://careers.examplechips.com/careers/job/991540590242?domain=examplechips.com';
   const asked = [];
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   const fetchImpl = async (target) => {
     const url = String(target); asked.push(url);
-    if (url === 'https://api.smartrecruiters.com/v1/companies/ExampleConsulting2/postings/[redacted]') {
-      return json({ id: '[redacted]', name: 'Consulting Services Intern', refNumber: '[redacted]', jobId: '[redacted]',
+    if (url === 'https://api.smartrecruiters.com/v1/companies/ExampleConsulting2/postings/599000718512156') {
+      return json({ id: '599000718512156', name: 'Consulting Services Intern', refNumber: 'J70719856', jobId: '0e5b7c2a-1111-4222-8333-444455556666',
         company: { name: 'Example Consulting' }, location: { city: 'Chicago', region: 'IL' }, typeOfEmployment: { label: 'Intern' },
         jobAd: { sections: { jobDescription: { text: '<p>Support advisory teams.</p>' }, qualifications: { text: '<p>Requirements: enrolled in a degree program.</p>' } } } });
     }
-    if (url === 'https://careers.qualcomm.com/api/apply/v2/jobs/[redacted]?domain=examplechips.com') return json({ id: [redacted], display_job_id: '3095746', ats_job_id: '3095746' });
+    if (url === 'https://careers.examplechips.com/api/apply/v2/jobs/991540590242?domain=examplechips.com') return json({ id: 991540590242, display_job_id: '8062591', ats_job_id: '8062591' });
     if (url === ef) return new Response('<html><script type="application/ld+json">{"@type":"JobPosting","title":"ML Internship","description":"Requirements: a degree."}</script></html>', { status: 200 });
     return new Response('not found', { status: 404 });
   };
   const fetcher = builtinFetcher({ fetchImpl, timeoutMs: 5000 });
   const one = await fetcher.fetch({ postingId: 'p-1', url: sr, known: { company: 'Example Consulting', title: 'Consulting Services Intern' } });
   assert.equal(one.ok, true);
-  assert.deepEqual(one.employerIds, ['[redacted]', '[redacted]']);
-  assert.equal(one.requisitionId, '[redacted]');
+  assert.deepEqual(one.employerIds, ['J70719856', '0e5b7c2a-1111-4222-8333-444455556666']);
+  assert.equal(one.requisitionId, '599000718512156');
   assert.match(one.text, /enrolled in a degree program/);
   const two = await fetcher.fetch({ postingId: 'p-2', url: ef, known: { company: 'Example Chips', title: 'ML Internship' } });
   assert.equal(two.ok, true);
-  assert.deepEqual(two.employerIds, ['3095746']);
+  assert.deepEqual(two.employerIds, ['8062591']);
   assert.equal(two.title, 'ML Internship');
 });
 
 // ===================================================================== (c) same title as a submitted application
 
-const EOS = 'Graduate Intern – R&D Execution, Operations & Strategy ([redacted]) (Summer 2027)';
+const EOS = 'Graduate Intern – Research Operations & Strategy (ROS) (Summer 2027)';
 const wd = (slug, id) => `https://examplebio.wd1.myworkdayjobs.com/Careers/job/United-States---Remote/${slug}_${id}`;
-function eosDb({ appliedRole = EOS, leadTitle = 'Graduate Intern – R&D Execution, Operations & Strategy ([redacted])(summer 2027)' } = {}) {
+function eosDb({ appliedRole = EOS, leadTitle = 'Graduate Intern – Research Operations & Strategy (ROS)(summer 2027)' } = {}) {
   const db = freshDb();
-  for (const [index, id] of ['R-259859', 'R-259397', 'R-259574'].entries()) {
-    submitted(db, { id: `applied-eos-${index}`, company: 'Example Bio', role: appliedRole, url: wd('Graduate-Intern---R-D-EOS', id) });
+  for (const [index, id] of ['R-426326', 'R-426865', 'R-426259'].entries()) {
+    submitted(db, { id: `applied-eos-${index}`, company: 'Example Bio', role: appliedRole, url: wd('Graduate-Intern---ROS', id) });
   }
-  insertPosting(db, { id: 'p-eos-new', company: 'Example Bio', title: leadTitle, url: wd('Graduate-Intern---R-D-EOS--summer-2027-', 'R-260018'),
-    aliases: [['req:workday:examplebio:R-260018', 'req'], ['company_req:examplebio:R-260018', 'company_req']] });
+  insertPosting(db, { id: 'p-eos-new', company: 'Example Bio', title: leadTitle, url: wd('Graduate-Intern---ROS--summer-2027-', 'R-410073'),
+    aliases: [['req:workday:examplebio:R-410073', 'req'], ['company_req:examplebio:R-410073', 'company_req']] });
   insertReview(db, { postingId: 'p-eos-new', stage: 'deliver' });
   return db;
 }

@@ -1,4 +1,4 @@
-// Red tests for the user ruling of 2026-10-27, "不要等待我决定，必须要用模型决定": postings must not wait in a
+// Red tests for the rule that a model decides instead of waiting for the user: postings must not wait in a
 // user-owned hold; models decide. Today the escalation tier's unclear verdicts (missing_fact, requirement_unclear,
 // user_review, term_or_area) are delivered as holds with hold_owner 'user', bootstrap holds every application of
 // unknown provenance for the user, and any change to the review policy (even the judge model or the budgets)

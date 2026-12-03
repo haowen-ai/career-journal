@@ -4,15 +4,15 @@
 // it as eligible. Live shapes (queued lead URL vs applied URL; every name, host and id below is synthetic but keeps
 // the URL shape and the id relation of the live pair):
 //   1 /global/en/job/59703                      vs /global/en/job/59703/Forward-Deployed-AI-Scientist-Intern   (slug added)
-//   2 Workday …/Careers/…_[redacted]-1             vs …/Careers2/…_[redacted]                                         (repost suffix, other site)
-//   3 /en-us/details/[redacted]                  vs /en-us/details/[redacted]-0836                                (location suffix)
-//   4 bare host /en/jobs/[redacted]/<slug>        vs www. host /en/jobs/[redacted]                                  (www, slug)
-//   6 Greenhouse [redacted] "Data Scientist Intern - 2027" vs [redacted] with the identical title                     (re-post)
-//   7 …([redacted])-1-CA-91770/[redacted] "Data Analytics Intern - Data Science/Applied Math"
-//     vs …([redacted])-CA-91770/[redacted] "Data Analytics Intern - Data Science - Applied Math"            (same program)
-// Must stay separate: different titles sharing a zip code or a location id in the URL (Kirkland …-WA-98033/[redacted]
-// vs …-WA-98033/[redacted]; /mountain-view/<slug>/27595/[redacted] vs …/27595/[redacted]), and program levels
-// ("Campus Graduate I" vs "Campus Graduate II", Oracle [redacted] vs 26013191 and [redacted] vs 26013266; live pair 5
+//   2 Workday …/Careers/…_4108391-1             vs …/Careers2/…_4108391                                         (repost suffix, other site)
+//   3 /en-us/details/400158174                  vs /en-us/details/400158174-0836                                (location suffix)
+//   4 bare host /en/jobs/70219231/<slug>        vs www. host /en/jobs/70219231                                  (www, slug)
+//   6 Greenhouse 3425816 "Data Scientist Intern - 2027" vs 3444979 with the identical title                     (re-post)
+//   7 …(NorthgateEastfield)-1-CA-91770/7942403600 "Data Analytics Intern - Data Science/Applied Math"
+//     vs …(NorthgateEastfield)-CA-91770/7942405500 "Data Analytics Intern - Data Science - Applied Math"            (same program)
+// Must stay separate: different titles sharing a zip code or a location id in the URL (Kirkland …-WA-98033/7996751488
+// vs …-WA-98033/7996751088; /mountain-view/<slug>/27595/700140645184 vs …/27595/700140645119), and program levels
+// ("Campus Graduate I" vs "Campus Graduate II", Oracle 41078760 vs 41078767 and 41078412 vs 41078411; live pair 5
 // was corrected by the coordinator to this must-stay-separate case).
 // User rule (2026-09-30): another location's posting of the same program is a duplicate; never apply twice.
 // Rulings:
@@ -38,11 +38,11 @@
 //                    the lead review is code 'already_submitted' and the review evidence or the withdrawal event names
 //                    the applied application id. The submitted application row and its events are byte-identical.
 // Synthetic data only.
-// Amended 2026-11-10 (plan intern-scan/plans/2026-11-10-dedup-fix.md, root cause 5): the D2 auto-settlement is
-// withdrawn. Live shapes 6 (Greenhouse [redacted] vs [redacted]) and 7 ([redacted] vs [redacted]), and the "&"/"and" case
-// ([redacted] vs [redacted]), carry different requisition ids on both sides; the title is the only link, and a title (often
-// Simplify-shortened) cannot tell a re-post from another level, team or office (PIMCO PhD vs Masters, Nissan Smyrna vs
-// Franklin were withdrawn wrongly this way). Their assertions change from already_submitted to "reviewed and visible,
+// Amended (dedup fix, root cause 5): the D2 auto-settlement is
+// withdrawn. Live shapes 6 (Greenhouse 3425816 vs 3444979) and 7 (7942403600 vs 7942405500), and the "&"/"and" case
+// (9970055 vs 9970074), carry different requisition ids on both sides; the title is the only link, and a title (often
+// Simplify-shortened) cannot tell a re-post from another level, team or office (a PhD vs a Masters
+// requisition, or one program at two offices, were withdrawn wrongly this way). Their assertions change from already_submitted to "reviewed and visible,
 // flagged suspected_duplicate:<applied application id>"; the coordinator compares flagged leads before an apply batch.
 // The 2026-09-30 rule (never apply twice to one program) is now kept by that flag plus the body rule (official titles
 // equal and official text >= 0.9 → duplicate_submitted). D1 (same requisition) is unchanged.
@@ -81,52 +81,52 @@ const SAME_REQUISITION = Object.freeze([
     lead: { role: 'AI Scientist Intern', url: 'https://careers.exampleconsulting.test/global/en/job/59703' },
     applied: { role: 'Forward Deployed AI Scientist Intern', url: 'https://careers.exampleconsulting.test/global/en/job/59703/Forward-Deployed-AI-Scientist-Intern' } },
   { name: 'Workday repost suffix on another site (live 2)', company: 'Example Semiconductor',
-    lead: { role: 'AI Data Science Intern (MS) - Summer 2027', url: workday('ExampleCareers', 'Santa-Clara-CA', 'AI-Data-Science-Intern--MS---Summer-2027', '[redacted]-1') },
-    applied: { role: 'AI Data Science Intern (MS) - Summer 2027', url: workday('ExampleCareers2', 'Santa-Clara-CA', 'AI-Data-Science-Intern--MS---Summer-2027', '[redacted]') } },
+    lead: { role: 'AI Data Science Intern (MS) - Summer 2027', url: workday('ExampleCareers', 'Santa-Clara-CA', 'AI-Data-Science-Intern--MS---Summer-2027', '4108391-1') },
+    applied: { role: 'AI Data Science Intern (MS) - Summer 2027', url: workday('ExampleCareers2', 'Santa-Clara-CA', 'AI-Data-Science-Intern--MS---Summer-2027', '4108391') } },
   { name: 'numeric location suffix (live 3)', company: 'Example Devices',
-    lead: { role: 'Machine Learning Data Science Intern', url: 'https://jobs.exampledevices.test/en-us/details/[redacted]' },
-    applied: { role: 'Machine Learning Data Science Intern', url: 'https://jobs.exampledevices.test/en-us/details/[redacted]-0836' } },
+    lead: { role: 'Machine Learning Data Science Intern', url: 'https://jobs.exampledevices.test/en-us/details/400158174' },
+    applied: { role: 'Machine Learning Data Science Intern', url: 'https://jobs.exampledevices.test/en-us/details/400158174-0836' } },
   { name: 'www and slug (live 4)', company: 'Example Retail',
-    lead: { role: '2027 Applied Science Internship - Machine Learning', url: 'https://exampleretail.jobs/en/jobs/[redacted]/2027-applied-science-internship-machine-learning' },
-    applied: { role: '2027 Applied Science Internship - Machine Learning', url: 'https://www.exampleretail.jobs/en/jobs/[redacted]' } },
+    lead: { role: '2027 Applied Science Internship - Machine Learning', url: 'https://exampleretail.jobs/en/jobs/70219231/2027-applied-science-internship-machine-learning' },
+    applied: { role: '2027 Applied Science Internship - Machine Learning', url: 'https://www.exampleretail.jobs/en/jobs/70219231' } },
   { name: 'Workday letter-prefixed requisition with -1 on another site', company: 'Example Semiconductor West',
-    lead: { role: 'Data Analyst Intern', url: 'https://examplewest.wd5.myworkdayjobs.com/External/job/Remote-USA/Data-Analyst-Intern_R900123-1' },
-    applied: { role: 'Data Analyst Intern', url: 'https://examplewest.wd5.myworkdayjobs.com/Careers/job/Chicago-IL/Data-Analyst-Intern_R900123' } },
+    lead: { role: 'Data Analyst Intern', url: 'https://examplewest.wd5.myworkdayjobs.com/External/job/Remote-USA/Data-Analyst-Intern_R600748-1' },
+    applied: { role: 'Data Analyst Intern', url: 'https://examplewest.wd5.myworkdayjobs.com/Careers/job/Chicago-IL/Data-Analyst-Intern_R600748' } },
 ]);
 
 // D2: one program, two requisitions.
 const SAME_PROGRAM = Object.freeze([
   { name: 'Greenhouse re-post, identical title (live 6)', company: 'Example Fintech',
-    lead: { role: 'Data Scientist Intern - 2027', url: 'https://job-boards.greenhouse.io/examplefintech/jobs/[redacted]' },
-    applied: { role: 'Data Scientist Intern - 2027', url: 'https://job-boards.greenhouse.io/examplefintech/jobs/[redacted]' } },
+    lead: { role: 'Data Scientist Intern - 2027', url: 'https://job-boards.greenhouse.io/examplefintech/jobs/3425816' },
+    applied: { role: 'Data Scientist Intern - 2027', url: 'https://job-boards.greenhouse.io/examplefintech/jobs/3444979' } },
   { name: 'another location, "/" vs " - " (live 7)', company: 'Example Utility',
-    lead: { role: 'Data Analytics Intern - Data Science/Applied Math', url: 'https://jobs.exampleutility.test/job/Rosemead-Data-Analytics-Intern-Data-Science-Applied-Math-([redacted])-1-CA-91770/[redacted]' },
-    applied: { role: 'Data Analytics Intern - Data Science - Applied Math', url: 'https://jobs.exampleutility.test/job/Rosemead-Data-Analytics-Intern-Data-Science-Applied-Math-([redacted])-CA-91770/[redacted]' } },
+    lead: { role: 'Data Analytics Intern - Data Science/Applied Math', url: 'https://jobs.exampleutility.test/job/Northgate-Data-Analytics-Intern-Data-Science-Applied-Math-(NorthgateEastfield)-1-CA-91770/7942403600' },
+    applied: { role: 'Data Analytics Intern - Data Science - Applied Math', url: 'https://jobs.exampleutility.test/job/Northgate-Data-Analytics-Intern-Data-Science-Applied-Math-(NorthgateEastfield)-CA-91770/7942405500' } },
   { name: 'case, whitespace, "&" vs "and"', company: 'Example Insurance',
-    lead: { role: 'risk & analytics intern  -  summer 2027', url: 'https://jobs.exampleinsurance.test/job/Hartford-CT/[redacted]' },
-    applied: { role: 'Risk and Analytics Intern / Summer 2027', url: 'https://jobs.exampleinsurance.test/job/Chicago-IL/[redacted]' } },
+    lead: { role: 'risk & analytics intern  -  summer 2027', url: 'https://jobs.exampleinsurance.test/job/Hartford-CT/9970055' },
+    applied: { role: 'Risk and Analytics Intern / Summer 2027', url: 'https://jobs.exampleinsurance.test/job/Chicago-IL/9970074' } },
 ]);
 
 // D2/D3: must stay separate even though the user applied to the other one.
 const SEPARATE = Object.freeze([
   { name: 'different titles sharing a zip code (D3)', company: 'Example Motors',
-    lead: { role: 'Program Management Intern', url: 'https://jobs.examplemotors.test/job/Kirkland-Program-Management-Intern-WA-98033/[redacted]' },
-    applied: { role: 'Warranty Data Analyst Intern', url: 'https://jobs.examplemotors.test/job/Kirkland-Warranty-Data-Analyst-Intern-WA-98033/[redacted]' } },
+    lead: { role: 'Program Management Intern', url: 'https://jobs.examplemotors.test/job/Kirkland-Program-Management-Intern-WA-98033/7996751488' },
+    applied: { role: 'Warranty Data Analyst Intern', url: 'https://jobs.examplemotors.test/job/Kirkland-Warranty-Data-Analyst-Intern-WA-98033/7996751088' } },
   { name: 'different titles sharing a location id (D3)', company: 'Example Software',
-    lead: { role: 'Summer 2027 Product Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-product-manager-intern/27595/[redacted]' },
-    applied: { role: 'Summer 2027 Technical Program Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-technical-program-manager-intern/27595/[redacted]' } },
+    lead: { role: 'Summer 2027 Product Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-product-manager-intern/27595/700140645184' },
+    applied: { role: 'Summer 2027 Technical Program Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-technical-program-manager-intern/27595/700140645119' } },
   { name: 'Campus Graduate I vs II, consecutive Oracle reqs (live 5, D2 program level)', company: 'Example Bank',
-    lead: { role: 'Campus Graduate I - Data Science, Finance', url: oracle('[redacted]') },
-    applied: { role: 'Campus Graduate II - Data Science, Finance', url: oracle('26013191') } },
+    lead: { role: 'Campus Graduate I - Data Science, Finance', url: oracle('41078760') },
+    applied: { role: 'Campus Graduate II - Data Science, Finance', url: oracle('41078767') } },
   { name: 'Campus Graduate I vs II, Global Decision Science (D2 program level)', company: 'Example Bank Decision',
-    lead: { role: 'Campus Graduate I - Global Decision Science', url: 'https://exampledecision.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/[redacted]' },
-    applied: { role: 'Campus Graduate II - Global Decision Science', url: 'https://exampledecision.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/26013266' } },
+    lead: { role: 'Campus Graduate I - Global Decision Science', url: 'https://exampledecision.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/41078412' },
+    applied: { role: 'Campus Graduate II - Global Decision Science', url: 'https://exampledecision.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/41078411' } },
   { name: 'Undergraduate vs Graduate (D2 program level)', company: 'Example Labs',
-    lead: { role: 'Undergraduate Data Science Intern', url: 'https://job-boards.greenhouse.io/examplelabs/jobs/7300101' },
-    applied: { role: 'Graduate Data Science Intern', url: 'https://job-boards.greenhouse.io/examplelabs/jobs/7300102' } },
+    lead: { role: 'Undergraduate Data Science Intern', url: 'https://job-boards.greenhouse.io/examplelabs/jobs/5800707' },
+    applied: { role: 'Graduate Data Science Intern', url: 'https://job-boards.greenhouse.io/examplelabs/jobs/5800704' } },
   { name: 'Masters vs PhD (D2 program level)', company: 'Example Research',
-    lead: { role: 'Data Science Intern - Masters', url: 'https://job-boards.greenhouse.io/exampleresearch/jobs/7300201' },
-    applied: { role: 'Data Science Intern - PhD', url: 'https://job-boards.greenhouse.io/exampleresearch/jobs/7300202' } },
+    lead: { role: 'Data Science Intern - Masters', url: 'https://job-boards.greenhouse.io/exampleresearch/jobs/5800407' },
+    applied: { role: 'Data Science Intern - PhD', url: 'https://job-boards.greenhouse.io/exampleresearch/jobs/5800404' } },
 ]);
 
 // ------------------------------------------------------------------ helpers
@@ -279,7 +279,7 @@ test('[A] program-level words and shared zip codes or location ids keep postings
   // The same company's applied requisition re-listed under a shorter URL (slug dropped) is the same posting (D1).
   const motors = SEPARATE[0];
   const relisted = { name: 'Example Motors re-listing without slug (D1)', company: motors.company,
-    lead: { role: motors.applied.role, url: 'https://jobs.examplemotors.test/job/[redacted]' }, applied: motors.applied };
+    lead: { role: motors.applied.role, url: 'https://jobs.examplemotors.test/job/7996751088' }, applied: motors.applied };
   const result = await newListingAfterApplied(relisted, 299);
   const problems = duplicateProblems(result.db, { name: relisted.name, ...result });
   assert.deepEqual(problems, [], `D1: the applied requisition re-listed must not be queued:\n${problems.join('\n')}`);
@@ -395,19 +395,18 @@ test('[B] a lead the worker already delivered as eligible is withdrawn on the ne
   assert.deepEqual(kept, [], `a title-only match stays visible:\n${kept.join('\n')}`);
 });
 
-// ===================================================================== 2026-11-10 dedup fix (D5–D7, D2-scope, F2–F5)
-// Plan intern-scan/plans/2026-11-10-dedup-fix.md v4. Six of ten high-fit leads of the 11/09 apply batch were duplicates:
-// a legal-entity company spelling (ICE, Constellation), a job id the identity code could not read from the URL (Google
-// "<id>-<slug>", Qualcomm "?pid="), a cross-ATS repost compared on a shortened title (PayPal) and a brand subsidiary
-// (HP IQ). In the other direction, a same-company same-title hit was auto-settled already_submitted although the two
-// requisitions differ (PIMCO PhD vs Masters, Nissan Smyrna vs Franklin): a title-only hit is now only flagged
-// suspected_duplicate:<application id>, whatever ids either side carries. Every name below is synthetic; hosts the
-// verified job-id URL formats name (google.com, careers.qualcomm.com, *.eightfold.ai) keep their real shape.
+// ===================================================================== dedup fix (D5–D7, D2-scope, F2–F5)
+// Duplicate shapes covered here: a legal-entity company spelling, a job id the identity code could not read from the
+// URL (a "<id>-<slug>" path, a "?pid=" parameter), a cross-ATS repost compared on a shortened title and a brand
+// subsidiary. In the other direction, a same-company same-title hit was auto-settled already_submitted although the two
+// requisitions differ (PhD vs Masters, one program at two offices): a title-only hit is now only flagged
+// suspected_duplicate:<application id>, whatever ids either side carries. Every name, host and id below is synthetic;
+// the configured job-id URL formats keep a realistic shape.
 
 const DUPLICATE_CHECK = Object.freeze({
   jobIdUrlFormats: [
     { host: 'google.com', path: '^/about/careers/applications/jobs/results/(\\d{6,})(?:-[a-z0-9-]+)?$' },
-    { host: 'careers.qualcomm.com', path: '^/careers/job$', param: 'pid', id: '^\\d{6,}$' },
+    { host: 'careers.examplechips.com', path: '^/careers/job$', param: 'pid', id: '^\\d{6,}$' },
     { hostSuffix: '.eightfold.ai', path: '^/careers/job/(\\d{6,})$' },
   ],
   flagTitleNoiseWords: ['intern', 'internship', 'coop', 'co-op', 'summer', 'fall', 'winter', 'spring', 'autumn', 'program', 'programme'],
@@ -456,9 +455,9 @@ test('[A] a legal-entity spelling in the alias table is the same company: a care
 test('[A] no submitted row: the same Google job from two sources, as /results/<id> and /results/<id>-<slug>, becomes one posting and one lead (dedupe D6)', async () => {
   const policy = dupPolicy();
   const db = freshDb();
-  const slugged = record({ source: 'careerops', sourceId: '[redacted]', partition: 'careerops:examplesearch', company: 'Example Search', title: 'Forward Deployed Engineering Intern, BS/MS, Summer 2027',
-    url: GOOGLE('[redacted]', 'forward-deployed-engineering-intern-bs-ms-summer-2027') });
-  const bare = record({ source: 'simplify', sourceId: 's-google-fde', partition: 'simplify:list', company: 'Example Search', title: 'Forward Deployed Engineer Intern', url: GOOGLE('[redacted]') });
+  const slugged = record({ source: 'careerops', sourceId: '52112502831296623', partition: 'careerops:examplesearch', company: 'Example Search', title: 'Forward Deployed Engineering Intern, BS/MS, Summer 2027',
+    url: GOOGLE('52112502831296623', 'forward-deployed-engineering-intern-bs-ms-summer-2027') });
+  const bare = record({ source: 'simplify', sourceId: 's-google-fde', partition: 'simplify:list', company: 'Example Search', title: 'Forward Deployed Engineer Intern', url: GOOGLE('52112502831296623') });
   const first = resolvePosting(db, slugged, { now: T0, ...identityOf(policy) });
   const second = resolvePosting(db, bare, { now: T0, ...identityOf(policy) });
   assert.equal(effectiveId(db, second.postingId), effectiveId(db, first.postingId), 'one posting for both URLs');
@@ -477,35 +476,35 @@ test('[A] no submitted row: the same Google job from two sources, as /results/<i
 test('[A] negative: a different job number with a slug, or the same path shape on a host not in jobIdUrlFormats, creates a separate posting (dedupe D6-neg)', () => {
   const policy = dupPolicy();
   const db = freshDb();
-  const one = resolvePosting(db, record({ source: 'simplify', sourceId: 's-g-1', company: 'Example Search', title: 'Data Science Intern', url: GOOGLE('[redacted]') }), { now: T0, ...identityOf(policy) });
-  const other = resolvePosting(db, record({ source: 'simplify', sourceId: 's-g-2', company: 'Example Search', title: 'Data Science Intern', url: GOOGLE('75665705386549959', 'data-science-intern') }), { now: T0, ...identityOf(policy) });
+  const one = resolvePosting(db, record({ source: 'simplify', sourceId: 's-g-1', company: 'Example Search', title: 'Data Science Intern', url: GOOGLE('52112502831296623') }), { now: T0, ...identityOf(policy) });
+  const other = resolvePosting(db, record({ source: 'simplify', sourceId: 's-g-2', company: 'Example Search', title: 'Data Science Intern', url: GOOGLE('52112502831296626', 'data-science-intern') }), { now: T0, ...identityOf(policy) });
   assert.notEqual(effectiveId(db, other.postingId), effectiveId(db, one.postingId), 'a different job number is another posting');
-  const kinds = aliasesFor({ company: 'Example Search', url: 'https://other.example.com/about/careers/applications/jobs/results/[redacted]' }, identityOf(policy)).map((item) => item.kind);
+  const kinds = aliasesFor({ company: 'Example Search', url: 'https://other.example.com/about/careers/applications/jobs/results/52112502831296623' }, identityOf(policy)).map((item) => item.kind);
   assert.ok(!kinds.includes('company_req'), `a host outside jobIdUrlFormats yields no company_req: ${kinds}`);
-  const google = aliasesFor({ company: 'Example Search', url: GOOGLE('[redacted]', 'x') }, identityOf(policy)).map((item) => item.alias);
-  assert.ok(google.includes('company_req:examplesearch:[redacted]'), `the configured format yields company_req: ${google}`);
+  const google = aliasesFor({ company: 'Example Search', url: GOOGLE('52112502831296623', 'x') }, identityOf(policy)).map((item) => item.alias);
+  assert.ok(google.includes('company_req:examplesearch:52112502831296623'), `the configured format yields company_req: ${google}`);
 });
 
 test('[A] no submitted row: an Eightfold job and the careers-site link carrying the same id in ?pid= become one posting and one lead (dedupe D7)', () => {
   const policy = dupPolicy();
   const db = freshDb();
-  const eightfold = record({ source: 'careerops', sourceId: '[redacted]', partition: 'careerops:examplechips', company: 'Example Chips', title: 'Data Science Intern', url: 'https://examplechips.eightfold.ai/careers/job/[redacted]' });
-  const careers = record({ source: 'simplify', sourceId: 's-chips-pid', partition: 'simplify:list', company: 'Example Chips', title: 'Data Science Intern - Summer 2027', url: 'https://careers.qualcomm.com/careers/job?domain=examplechips.com&pid=[redacted]' });
+  const eightfold = record({ source: 'careerops', sourceId: '991540597501', partition: 'careerops:examplechips', company: 'Example Chips', title: 'Data Science Intern', url: 'https://examplechips.eightfold.ai/careers/job/991540597501' });
+  const careers = record({ source: 'simplify', sourceId: 's-chips-pid', partition: 'simplify:list', company: 'Example Chips', title: 'Data Science Intern - Summer 2027', url: 'https://careers.examplechips.com/careers/job?domain=examplechips.com&pid=991540597501' });
   const first = resolvePosting(db, eightfold, { now: T0, ...identityOf(policy) });
   const second = resolvePosting(db, careers, { now: T0, ...identityOf(policy) });
   assert.equal(effectiveId(db, second.postingId), effectiveId(db, first.postingId), 'one posting for the Eightfold job and its ?pid= link');
   assert.equal(second.matchedBy, 'company_req');
-  const third = resolvePosting(db, { ...careers, sourceId: 's-chips-pid-2', url: 'https://careers.qualcomm.com/careers/job?domain=examplechips.com&pid=[redacted]' }, { now: T0, ...identityOf(policy) });
+  const third = resolvePosting(db, { ...careers, sourceId: 's-chips-pid-2', url: 'https://careers.examplechips.com/careers/job?domain=examplechips.com&pid=991540597566' }, { now: T0, ...identityOf(policy) });
   assert.notEqual(effectiveId(db, third.postingId), effectiveId(db, first.postingId), 'a different pid is another posting');
-  const kinds = aliasesFor({ company: 'Example Chips', url: 'https://careers.examplechips.test/careers/job?pid=[redacted]' }, identityOf(policy)).map((item) => item.kind);
+  const kinds = aliasesFor({ company: 'Example Chips', url: 'https://careers.examplechips.test/careers/job?pid=991540597501' }, identityOf(policy)).map((item) => item.kind);
   assert.ok(!kinds.includes('company_req'), `pid on a host outside jobIdUrlFormats yields no company_req: ${kinds}`);
 });
 
-test('[A] a title hit where both sides carry different requisition ids is only flagged, not already_submitted: PIMCO PhD [redacted] vs applied Masters [redacted] with the shortened shared title (dedupe D2-scope)', async () => {
+test('[A] a title hit where both sides carry different requisition ids is only flagged, not already_submitted: PhD R701372 vs applied Masters R701371 with the shortened shared title (dedupe D2-scope)', async () => {
   const title = 'Quant Research Analyst Intern - Client Solutions & Analytics';
   const pair = { company: 'Example Asset Management',
-    lead: { role: title, url: 'https://exampleasset.wd1.myworkdayjobs.com/External/job/Newport-Beach-CA/2027-Summer-Intern---PhD-Quant-Research-Analyst--Client-Solutions---Analytics--US_[redacted]' },
-    applied: { role: title, url: 'https://exampleasset.wd1.myworkdayjobs.com/External/job/Newport-Beach-CA/2027-Summer-Intern---Masters-Quant-Research-Analyst--Client-Solutions---Analytics--US_[redacted]' } };
+    lead: { role: title, url: 'https://exampleasset.wd1.myworkdayjobs.com/External/job/Springfield-IL/2027-Summer-Intern---PhD-Quant-Research-Analyst--Client-Solutions---Analytics--US_R701372' },
+    applied: { role: title, url: 'https://exampleasset.wd1.myworkdayjobs.com/External/job/Springfield-IL/2027-Summer-Intern---Masters-Quant-Research-Analyst--Client-Solutions---Analytics--US_R701371' } };
   const result = await newListingWith(pair, 510, dupPolicy());
   assert.equal(result.review?.state, 'due', `reviewed normally (code ${result.review?.code})`);
   assert.notEqual(result.review?.code, 'already_submitted');
@@ -513,10 +512,10 @@ test('[A] a title hit where both sides carry different requisition ids is only f
   assert.equal(appliedState(result.db, result.appliedId), result.before, 'the submitted application is untouched');
 });
 
-test('[A] same: Nissan "Data Science Intern" Smyrna [redacted] vs applied Franklin [redacted] is flagged, not already_submitted (dedupe D2-scope)', async () => {
+test('[A] same: "Data Science Intern" Riverton R00472887 vs applied Franklin R00479420 is flagged, not already_submitted (dedupe D2-scope)', async () => {
   const pair = { company: 'Example Motors Global',
-    lead: { role: 'Data Science Intern', url: 'https://examplemotorsglobal.wd1.myworkdayjobs.com/External/job/Smyrna-TN/Data-Science-Intern---Summer-2027---Smyrna--TN_[redacted]' },
-    applied: { role: 'Data Science Intern', url: 'https://examplemotorsglobal.wd1.myworkdayjobs.com/External/job/Franklin-TN/Data-Science-Intern---Summer-2027---Franklin--TN_[redacted]' } };
+    lead: { role: 'Data Science Intern', url: 'https://examplemotorsglobal.wd1.myworkdayjobs.com/External/job/Riverton-TN/Data-Science-Intern---Summer-2027---Riverton--TN_R00472887' },
+    applied: { role: 'Data Science Intern', url: 'https://examplemotorsglobal.wd1.myworkdayjobs.com/External/job/Franklin-TN/Data-Science-Intern---Summer-2027---Franklin--TN_R00479420' } };
   const result = await newListingWith(pair, 520, dupPolicy());
   assert.equal(result.review?.state, 'due', `reviewed normally (code ${result.review?.code})`);
   assert.notEqual(result.review?.code, 'already_submitted');
@@ -527,7 +526,7 @@ test('[A] same: Nissan "Data Science Intern" Smyrna [redacted] vs applied Frankl
 test('[A] same official title, the applied side has no URL or id, the new posting is a different job: held for the user with suspected_duplicate, not already_submitted (dedupe D2-noid, amended 2026-11-30)', async () => {
   const policy = dupPolicy();
   const pair = { company: 'Example Software',
-    lead: { role: 'Summer 2027: Product Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-product-manager-intern/27595/[redacted]' },
+    lead: { role: 'Summer 2027: Product Manager Intern', url: 'https://jobs.examplesoftware.test/job/mountain-view/summer-2027-product-manager-intern/27595/700140645184' },
     applied: { role: 'Summer 2027: Product Manager Intern', url: null } };
   const result = await newListingWith(pair, 530, policy);
   assert.equal(result.review?.state, 'due', `reviewed normally (code ${result.review?.code})`);
@@ -553,10 +552,10 @@ test('[L2] delivery settles a cross-ATS repost as duplicate_submitted when both 
   const setup = (text) => {
     const db = freshDb();
     db.prepare("INSERT INTO applications (id, company, role, job_url, status, applied_at, created_at, updated_at) VALUES ('applied-pay', 'Example Pay', 'Data Scientist Intern', ?, 'applied', ?, ?, ?)")
-      .run('https://examplepay.eightfold.ai/careers/job/[redacted]', at(-10), at(-10), at(-10));
-    insertPosting(db, { id: 'p-pay-applied', company: 'Example Pay', title: 'Data Scientist Intern', url: 'https://examplepay.eightfold.ai/careers/job/[redacted]', applicationId: 'applied-pay' });
+      .run('https://examplepay.eightfold.ai/careers/job/459644634347', at(-10), at(-10), at(-10));
+    insertPosting(db, { id: 'p-pay-applied', company: 'Example Pay', title: 'Data Scientist Intern', url: 'https://examplepay.eightfold.ai/careers/job/459644634347', applicationId: 'applied-pay' });
     officialSnapshot(db, 'p-pay-applied', { title: 'Data Scientist Intern - Summer 2027', text: OFFICIAL_BODY });
-    insertPosting(db, { id: 'p-pay-new', company: 'Example Pay', title: 'Data Scientist Intern - Summer 2027', url: 'https://examplepay.wd1.myworkdayjobs.com/jobs/job/San-Jose-CA/Data-Scientist-Intern---Summer-2027_R0138582' });
+    insertPosting(db, { id: 'p-pay-new', company: 'Example Pay', title: 'Data Scientist Intern - Summer 2027', url: 'https://examplepay.wd1.myworkdayjobs.com/jobs/job/San-Jose-CA/Data-Scientist-Intern---Summer-2027_R0783234' });
     insertReview(db, { postingId: 'p-pay-new', stage: 'deliver' });
     officialSnapshot(db, 'p-pay-new', { title: 'Data Scientist Intern - Summer 2027', text });
     return db;
@@ -575,8 +574,8 @@ test('[L2] delivery settles a cross-ATS repost as duplicate_submitted when both 
 test('[A] an alias-table subsidiary with a similar title (Jaccard >= flagSimilarity) is flagged and still reviewed, never withdrawn (dedupe F3)', async () => {
   const aliases = { 'Example Devices IQ': 'Example Devices Inc.' };
   const pair = { company: 'Example Devices', appliedCompany: 'Example Devices IQ',
-    lead: { role: 'Software Engineering Intern, AIML Platform - Example Devices IQ', url: 'https://exampledevices.eightfold.ai/careers/job/43322371' },
-    applied: { role: 'Software Engineer Intern - AML Platform', url: 'https://job-boards.greenhouse.io/exampledevicesiq/jobs/[redacted]' } };
+    lead: { role: 'Software Engineering Intern, AIML Platform - Example Devices IQ', url: 'https://exampledevices.eightfold.ai/careers/job/98844857' },
+    applied: { role: 'Software Engineer Intern - AML Platform', url: 'https://job-boards.greenhouse.io/exampledevicesiq/jobs/1779537009' } };
   const flagged = await newListingWith(pair, 540, dupPolicy({ aliases }));
   assert.equal(flagged.review?.state, 'due', `still reviewed (code ${flagged.review?.code})`);
   assert.deepEqual(suspectedOf(flagged.db, flagged.postingId), [`suspected_duplicate:${flagged.appliedId}`]);
@@ -613,8 +612,8 @@ test('[A] company-overrides.json duplicateCheck is validated: a regex that does 
 test('[A] an identical title made only of noise words is still flagged suspected_duplicate (and held, 2026-11-30); two different all-noise titles are not (dedupe F3-empty)', async () => {
   const policy = dupPolicy();
   const pair = { company: 'Example Logistics',
-    lead: { role: 'Summer Internship Program 2027', url: 'https://job-boards.greenhouse.io/examplelogistics/jobs/7700002' },
-    applied: { role: 'Summer Internship Program 2027', url: 'https://job-boards.greenhouse.io/examplelogistics/jobs/7700001' } };
+    lead: { role: 'Summer Internship Program 2027', url: 'https://job-boards.greenhouse.io/examplelogistics/jobs/5500004' },
+    applied: { role: 'Summer Internship Program 2027', url: 'https://job-boards.greenhouse.io/examplelogistics/jobs/5500007' } };
   const result = await newListingWith(pair, 550, policy);
   assert.equal(result.review?.state, 'due', `reviewed (code ${result.review?.code})`);
   await deliverWith(result.db, result.postingId, policy);
@@ -675,19 +674,19 @@ test('[B] queue rescreen --only dedup --apply withdraws only dedup cases with th
     if (text) officialSnapshot(db, id, { title, text });
     return { appId: app.id, postingId: id };
   };
-  const bankApplied = applied('Example Bank', 'Data Analyst Intern', 'https://careers-exbank.icims.com/jobs/9100001/job');
-  const excludedApplied = applied('Excluded Example Co', 'Risk Intern', 'https://excludedexample.eightfold.ai/careers/job/274900000001', { title: 'Risk Intern - Summer 2027', text: OFFICIAL_BODY });
-  applied('Capped Example Co', 'Earlier Intern', 'https://job-boards.greenhouse.io/cappedexample/jobs/9100009');
-  const flagApplied = applied('Flag Example Co', 'Data Science Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/9100100');
-  const sameReq = lead('Example Bank Holdings, Inc.', 'Data Analyst Intern', 'https://careers.examplebank.test/jobs/9100001');
-  const bodyDup = lead('Excluded Example Co', 'Risk Intern - Summer 2027', 'https://excludedexample.wd1.myworkdayjobs.com/External/job/Chicago-IL/Risk-Intern---Summer-2027_R0900001', { text: OFFICIAL_BODY });
-  const excludedOnly = lead('Excluded Example Co', 'Treasury Intern', 'https://job-boards.greenhouse.io/excludedexample/jobs/9100201');
-  const small = lead('Tiny Example Co', 'Data Intern', 'https://job-boards.greenhouse.io/tinyexample/jobs/9100301');
-  const capped = lead('Capped Example Co', 'Analytics Intern', 'https://job-boards.greenhouse.io/cappedexample/jobs/9100302');
+  const bankApplied = applied('Example Bank', 'Data Analyst Intern', 'https://careers-exbank.icims.com/jobs/6700007/job');
+  const excludedApplied = applied('Excluded Example Co', 'Risk Intern', 'https://excludedexample.eightfold.ai/careers/job/459600000007', { title: 'Risk Intern - Summer 2027', text: OFFICIAL_BODY });
+  applied('Capped Example Co', 'Earlier Intern', 'https://job-boards.greenhouse.io/cappedexample/jobs/6700006');
+  const flagApplied = applied('Flag Example Co', 'Data Science Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/6700700');
+  const sameReq = lead('Example Bank Holdings, Inc.', 'Data Analyst Intern', 'https://careers.examplebank.test/jobs/6700007');
+  const bodyDup = lead('Excluded Example Co', 'Risk Intern - Summer 2027', 'https://excludedexample.wd1.myworkdayjobs.com/External/job/Chicago-IL/Risk-Intern---Summer-2027_R0600007', { text: OFFICIAL_BODY });
+  const excludedOnly = lead('Excluded Example Co', 'Treasury Intern', 'https://job-boards.greenhouse.io/excludedexample/jobs/6700407');
+  const small = lead('Tiny Example Co', 'Data Intern', 'https://job-boards.greenhouse.io/tinyexample/jobs/6700807');
+  const capped = lead('Capped Example Co', 'Analytics Intern', 'https://job-boards.greenhouse.io/cappedexample/jobs/6700804');
   // 2026-11-30: a similar title is flagged and stays queued; the identical title (twin) is held for the user.
-  const suspect = lead('Flag Example Co', 'Data Science Intern, Analytics', 'https://job-boards.greenhouse.io/flagexample/jobs/9100101');
-  const twin = lead('Flag Example Co', 'Data Science Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/9100103');
-  const clean = lead('Flag Example Co', 'Supply Chain Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/9100102');
+  const suspect = lead('Flag Example Co', 'Data Science Intern, Analytics', 'https://job-boards.greenhouse.io/flagexample/jobs/6700707');
+  const twin = lead('Flag Example Co', 'Data Science Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/6700708');
+  const clean = lead('Flag Example Co', 'Supply Chain Intern', 'https://job-boards.greenhouse.io/flagexample/jobs/6700704');
   const snapshot = () => JSON.stringify({ apps: db.prepare('SELECT * FROM applications ORDER BY id').all(), reviews: db.prepare('SELECT * FROM reviews ORDER BY posting_id').all(),
     events: db.prepare('SELECT * FROM application_events ORDER BY id').all() });
   const before = snapshot();

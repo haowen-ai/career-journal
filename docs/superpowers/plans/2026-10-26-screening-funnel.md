@@ -418,7 +418,7 @@ tabTitle({ company, needs, language = 'en' }) → string;  needsFromVerdict(verd
 
 ### Task D0: Resolve the acceptance roles to identities (Claude + Codex, private)
 
-**Files (data home only):** `<kit>/apply-kit/work/funnel-design-1026/d0-ledger.json`, frozen evidence under `…/d0-evidence/`.
+**Files (data home only):** a private ledger file and frozen evidence in the private scan kit (not in the repository).
 
 - [ ] **Step 1:** For every row of the private `acceptance-real.md` and `recall-1026.md`, find each separate posting (a multi-posting row such as "three postings" becomes three entries) from the journal DB, the mail archive and the employer's official board: company, title, official URL, requisition, canonical aliases, the configured source/partition that should list it (or `none`).
 - [ ] **Step 2:** Freeze list and detail evidence for each (official page text as a `FetchResult` JSON, date fetched) and the facts/policy/rules hashes in use.
@@ -427,7 +427,7 @@ tabTitle({ company, needs, language = 'en' }) → string;  needsFromVerdict(verd
 
 ### Task D1: Data-home rules, facts, resume text, policy, fetcher, private evaluation (Codex, private files)
 
-**Files (data home):** `<data-home>/.career-journal/profile/{screening-rules.md, fit-rules.md, facts.json, facts-sources.json, resume.txt, review-policy.json, review-provenance.json, screening-policy.json, profile.json}`, `<kit>/api-jev/fetch_jd.py`, private eval set `<kit>/apply-kit/work/judge-eval-1026/set/`.
+**Files (data home):** `<data-home>/.career-journal/profile/{screening-rules.md, fit-rules.md, facts.json, facts-sources.json, resume.txt, review-policy.json, review-provenance.json, screening-policy.json, profile.json}`, the private scan kit's `fetch_jd.py`, and a private evaluation set in the private scan kit.
 
 - [ ] **Step 1: Fact migration manifest.** `facts-sources.json` lists every candidate fact with its source (selected resume version, `answers.md` row, confirmed updates in the old rule files, the facts block inside the old requirement-judge script), date, and any conflict with its resolution. `facts.json` is generated from it (`has`/`lacks`/`constraint`/`unconfirmed`; old unconfirmed-skill regex items become `unconfirmed`). `resume.txt` is the text of `materials.resumePath`.
 - [ ] **Step 2: Rules with current semantics.** Rewrite the old rule files into `screening-rules.md`/`fit-rules.md`: windows and areas instead of city shortcuts, whole-clause requirements instead of the undergraduate shortcut, availability from the fetch stage instead of the 404 rule; drop JSON-output instructions (the schema replaces them).
@@ -438,7 +438,7 @@ tabTitle({ company, needs, language = 'en' }) → string;  needsFromVerdict(verd
 
 ### Task D2: Wrapper rewrite and Jev removal (Codex, private files)
 
-**Files:** `<kit>/api-jev/daily.py`, `<kit>/api-jev/mail_search.applescript` (new), `<kit>/nightly.sh`, `<kit>/apply-kit/AGENT-TASK.md`, the nightly reviewer prompt (coordinator applies).
+**Files:** the private scan kit's `daily.py`, mail search script (new), `nightly.sh` and apply task card, and the nightly reviewer prompt (coordinator applies).
 
 - [ ] **Step 1: `daily.py`** (thin wrapper): `daily_id = daily-<local date>-<HHMM>`; `deadline_at = start + dailyMaxMinutes`; `scan run --run-id <d>:scan --parent-run-id <d> --deadline-at` → `review run --run-id <d>:review --parent-run-id <d> --deadline-at` → mail stage (timeout-bounded): the new AppleScript emits JSON lines `MailHit` (message id, `«class isot»` received time with offset, sender, subject, mailbox, excerpt ≤ 4000 chars); a failed or timed-out search marks the stage `unknown` (advisory; never treated as "no prior application") → `review annotate --hits` → `review report --run-id <d>:review --lang zh` to `reports/<date>.md` → `prune --apply --run-id <d>:prune --parent-run-id <d> --protect <d>` → `review daily-finalize --run-id <d> --stage scan=… --stage review=… --stage mail=… --stage prune=…` → exit = daily `worstExit`. Removed: double scan, positional `jd/NN.txt`, every `api_*`/`jev_*` call, quant/PM regexes, unconfirmed regex, invented 23:59 deadlines, unconditional `return 0`. Old scripts stay on disk unused.
 - [ ] **Step 2: `nightly.sh`:** `rc` captured right after `daily.py`; notification from `review receipt --run-id <daily_id> --summary zh` (the exact daily id `daily.py` prints last); graphify refresh afterwards cannot change `rc`; `exit $rc`.

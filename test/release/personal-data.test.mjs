@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { PERSONAL_DATA_ALLOWLIST, findPersonalData, personalDataFindings } from '../../scripts/check-release.mjs';
+import { PERSONAL_DATA_ALLOWLIST, findPersonalData, personalDataFindings, loadPrivateTerms, findPrivateTerms } from '../../scripts/check-release.mjs';
 
 // Every sample of real-looking personal data is assembled at run time, so this file itself
 // never contains one and the repository-wide check keeps passing.
@@ -103,4 +103,20 @@ test('scans tracked and unignored text files, skipping binary and ignored files'
 test('the repository itself contains no personal data', async () => {
   const findings = await personalDataFindings(process.cwd());
   assert.deepEqual(findings.map((item) => `${item.file}:${item.line} ${item.kind} ${item.masked}`), []);
+});
+
+test('private terms come from an optional file outside the repository and are reported by index, never by value', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'career-journal-private-terms-'));
+  try {
+    assert.equal(await loadPrivateTerms(''), null, 'no file configured: the check is skipped');
+    assert.equal(await loadPrivateTerms(path.join(dir, 'missing.txt')), null, 'a missing file skips the check');
+    const file = path.join(dir, 'terms.txt');
+    await writeFile(file, '# comment\n\nZebra Example U\n  quokka-handle  \n');
+    const terms = await loadPrivateTerms(file);
+    assert.deepEqual(terms, ['Zebra Example U', 'quokka-handle']);
+    const findings = findPrivateTerms('line one\nStudied at ZEBRA EXAMPLE U\nsee github.com/Quokka-Handle\n', terms);
+    assert.deepEqual(findings.map((item) => [item.line, item.termIndex, item.masked]), [[2, 0, 'term #1'], [3, 1, 'term #2']]);
+    assert.ok(findings.every((item) => !JSON.stringify(item).toLowerCase().includes('quokka')), 'findings never repeat the term');
+    assert.deepEqual(findPrivateTerms('nothing here', terms), []);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

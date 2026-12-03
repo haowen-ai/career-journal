@@ -3,7 +3,7 @@ import { DIRECTION_CODE, OUT_OF_DIRECTION_CODE, roleDirection, softwareOnlyRole 
 import { atomic, claimItem } from './lease.mjs';
 import { userDecided } from './ownership.mjs';
 
-// The role-direction startup pass (user rule 2026-10-29). Without fetching or judging it
+// The role-direction startup pass. Without fetching or judging it
 //  - withdraws visible review-delivered leads (done, or due for a freshness refresh) whose title is out of direction (a requireAllow title only when the
 //    judge's function label is stored and not allowed: older leads without a label were audited by hand),
 //  - settles a role_direction review a refresh re-queued while it is still out of direction,

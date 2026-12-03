@@ -8,7 +8,10 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ### Added
 
-- None
+- Dashboard status flow: a fit filter (All / High / Medium / Low, default All) and a "Which fit level works better" table that compares interview rates per fit level over applications submitted at least 21 days ago.
+- `review fit-backfill [--apply] [--limit] [--concurrency]` rates every submitted application that has no fit level (from the stored posting, the job-board description, the live page, or the title), writing only fit and fit_note; it exits 2 if any stay unrated.
+- `scripts/check-release.mjs` checks tracked files against a maintainer's local private-term list (`CAREER_JOURNAL_PRIVATE_TERMS`), which never enters the repository.
+- README: a flowchart of what the AI does each night and where the person steps in, and new dashboard previews.
 
 ### Changed
 

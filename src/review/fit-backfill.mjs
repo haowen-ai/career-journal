@@ -1,4 +1,4 @@
-// User 2026-12-03: every submitted application has a fit level. Fit was produced only when the review judged a lead,
+// Every submitted application has a fit level. Fit was produced only when the review judged a lead,
 // so an application submitted by hand, found by mail or imported before the scan saw its posting never got one
 // (its posting settles as already_submitted and is never judged). This pass judges fit for exactly those rows with the
 // nightly's primary judge, prompt and decide(); it writes fit and fit_note only and never changes status or skip.

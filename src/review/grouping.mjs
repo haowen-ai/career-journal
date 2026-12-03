@@ -5,7 +5,7 @@ import { locationExempt } from './overrides.mjs';
 import { parseJson } from './deliver.mjs';
 import { userDecisionSql, reviewOwnershipJoins } from './ownership.mjs';
 
-// Same-title grouping (user, 2026-11-09): one posting published at many locations is judged once. A settled
+// Same-title grouping: one posting published at many locations is judged once. A settled
 // judge decision of one member is copied to the others when it does not depend on the location; a location
 // dependent decision is never copied, each other member only gets the cheap location rule below.
 

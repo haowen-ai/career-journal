@@ -1,5 +1,5 @@
 // User overrides of 2026-10-29 that must not touch the judge dependency hashes.
-//   1. 「大型零售/消费/世界知名品牌，美国任何地点都可以」: for a listed brand, any US location is acceptable. Every other
+//   1. Location-exempt brands: for a listed brand, any US location is acceptable. Every other
 //      rule still applies (US only, degree, term, function, requirements, caps).
 //   2. A company the user excluded earlier is allowed again (re-allowed), and two related companies each have their own
 //      cap of at most N ACTIVE applications at a time (ended applications do not count).

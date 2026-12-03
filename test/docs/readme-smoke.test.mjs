@@ -55,7 +55,7 @@ test('README is a concise product landing page with one Agent setup sentence', a
   assert.match(chineseLead, /https:\/\/typesafe\.ai\/blog\/introducing-system-one-models-and-jev/);
   for (const readme of [english, chinese]) {
     assert.match(readme, /https:\/\/github\.com\/haowen-ai\/career-journal/);
-    assert.doesNotMatch(readme, new RegExp(['[redacted]', '0811'].join('')));
+    assert.doesNotMatch(readme, /github\.com\/(?!haowen-ai\/)[^/\s)]+\/career-journal/);
     assert.match(readme, /docs\/getting-started/);
     assert.doesNotMatch(readme, /#### Agent-first setup: choose one entry point|由 Agent 自动配置：任选一种入口/i);
     assert.doesNotMatch(readme, /--email-provider imap|automation register-external|codexCommandLine/);
@@ -203,7 +203,7 @@ test('English and Chinese landing pages use matching-language product previews',
     assert.equal(manifest.fixture, 'synthetic-big-company-demo');
     assert.deepEqual(manifest.companies, ['Apple · Demo', 'Google · Demo', 'Microsoft · Demo', 'NVIDIA · Demo', 'Amazon · Demo', 'Meta · Demo', 'Tesla · Demo']);
   }
-  assert.match(english, /synthetic big-company examples/i);
+  assert.match(english, /synthetic examples/i);
   assert.match(english, /do not represent real applications, outcomes, affiliations, or endorsements/i);
   assert.match(chinese, /虚构的演示数据/);
   assert.match(chinese, /不代表真实投递、求职结果、合作关系或官方背书/);

@@ -1,4 +1,4 @@
-// User 2026-11-09: postings the listing alone decides (country, title) are dropped at ingest and counted only.
+// Postings the listing alone decides (country, title) are dropped at ingest and counted only.
 // Synthetic data only: every employer and URL is invented.
 import test from 'node:test';
 import assert from 'node:assert/strict';

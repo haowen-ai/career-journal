@@ -22,7 +22,7 @@ test('publishes CAREER JOURNAL as the primary repository, package, CLI, and Skil
   assert.match(skill, /^---\nname: career-journal\n/m);
   for (const readme of [english, chinese]) {
     assert.match(readme, /github\.com\/haowen-ai\/career-journal(?:\.git)?/);
-    assert.doesNotMatch(readme, new RegExp(['[redacted]', '0811'].join('')));
+    assert.doesNotMatch(readme, /github\.com\/(?!haowen-ai\/)[^/\s)]+\/career-journal/);
     assert.doesNotMatch(readme, /git clone [^\n]*job-search-ops/);
   }
   assert.match(englishGuide, /career-journal start/);

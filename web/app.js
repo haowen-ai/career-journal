@@ -641,7 +641,7 @@ function flowNodeAttributes(node, tip, selected) {
   return `tabindex="0" role="button" data-flow-node="${node}" aria-label="${escapeXml(t('flowNodeLabel')(tip))}" data-tip="${escapeXml(tip)}"${node === selected ? ' aria-current="true"' : ''}`;
 }
 
-// User 2026-12-03: fit is an optional dimension of the flow. The chips show only when some submitted application
+// Fit is an optional dimension of the flow. The chips show only when some submitted application
 // has a fit level; All draws the unfiltered flow, a level draws the same chart for that level only.
 function flowFitActive() {
   const byFit = state.summary?.statusFlowByFit;

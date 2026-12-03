@@ -10,7 +10,7 @@ import { locationExemptInWindow } from './overrides.mjs';
 import { autoReopenAllowed } from './reopen-policy.mjs';
 import { currentLocations, locationGate, locationGateSettings } from './grouping.mjs';
 
-// Screening redesign, amendment G (user, 2026-11-09): the review settles what code can decide before any fetch or
+// Screening redesign, amendment G: the review settles what code can decide before any fetch or
 // model call, and the primary model's well-quoted rejections are final.
 //
 // Pre-fetch gates (applyRuleGates), for state='due' reviews (never user-owned rows; of the held rows only the term rule's
@@ -19,7 +19,7 @@ import { currentLocations, locationGate, locationGateSettings } from './grouping
 //            allow patterns, anyFunctionCompanies); level/term/language are not run here. -> function_out_of_scope
 //   location (G1) grouping.mjs locationGate: complete, specific US places all outside the wanted states, no exempt
 //            brand, no remote/hybrid or summary wording. -> outside_area
-//   term     (user, 2026-11-12) termLocationGate below: a title that states only a non-summer term of one configured
+//   term     termLocationGate below: a title that states only a non-summer term of one configured
 //            window, and complete, specific US places all outside that window's states. -> term_or_area
 //            It also takes over held browser_review rows the worker's fetch-failure path produced (heldFromFetchFailure).
 //   size     (2026-11-18) applySizeGate below: the company is known to be small (company-size.json). -> company_small
@@ -103,7 +103,7 @@ export function titleGate({ title, company }, { titleScreen, direction = null, a
   return { rule: 'title_function', pattern: drop.evidence[1], matchedText: pattern?.exec(String(title))?.[0] ?? null };
 }
 
-// ------------------------------------------------------------------ term + location gate (user, 2026-11-12)
+// ------------------------------------------------------------------ term + location gate
 // A posting whose TITLE states only a non-summer term of one configured window (review-policy.json windows, for example
 // "Winter/Spring 2027" against the off-season window) and whose complete, specific US places (the G1 parse rule) are all
 // outside that window's states is settled term_or_area before any fetch. The window's states are areas.homeStates (the

@@ -273,7 +273,7 @@ test('a list that failed after printing a cap warning is still a failed list, so
   assert.equal(parsed.sources[0].detail, 'HTTP 500');
 });
 
-// A list read only in part (page cap, a failed later page) also gets a browser read (user 2026-11-13);
+// A list read only in part (page cap, a failed later page) also gets a browser read;
 // the rows the scan did fetch stay stored and are not overwritten by the browser rows.
 const CUT = 'demo:Cut Co';
 const cutJob = (i) => ({ id: `c-${i}`, source: 'careerops', sourceId: `c-${i}`, partition: CUT, company: 'Cut Co', title: `Finance Intern ${i}`,

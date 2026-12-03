@@ -337,7 +337,7 @@ export function statusFlow(applications) {
     edges: STATUS_FLOW_EDGES.map(([from, to]) => ({ from, to, count: edgeCounts.get(`${from}>${to}`) })) };
 }
 
-// User 2026-12-03: the flow per fit level. `all` is the unfiltered flow; the
+// The flow per fit level. `all` is the unfiltered flow; the
 // levels split the same population, so they add up to `all` node by node.
 export const FLOW_FIT_LEVELS = Object.freeze(['high', 'medium', 'low', 'none']);
 export function statusFlowByFit(applications) {
@@ -346,7 +346,7 @@ export function statusFlowByFit(applications) {
     [level, statusFlow(list.filter((application) => fitLevel(application?.fit) === level))])) };
 }
 
-// User 2026-12-03 「我如何能知道，高中低哪个效果更好」: outcomes per fit level, counted only over applications
+// Outcomes per fit level, so the user can compare which fit level works best,, counted only over applications
 // submitted at least `matureDays` ago (a fresh application has not had time to get an answer, and fit judging started
 // later than the first applications, so raw shares would favour older levels). `progressed` = reached an assessment
 // or an interview. Many assessments are sent to every applicant, so `best` ranks by interview rate: the level with

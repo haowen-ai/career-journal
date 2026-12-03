@@ -155,7 +155,7 @@ export async function runScan(options) {
       written.set(key, total);
     };
     // A CareerOps entry is screened and written the moment its fetch finishes, while other entries are still
-    // being fetched (user 2026-11-09: a finished company must not wait for the slowest one). If the process
+    // being fetched (a finished company must not wait for the slowest one). If the process
     // dies mid-fetch, the entries written so far stay in the database under this run id (observations,
     // sightings, reviews); the run row stays 'running' until the next scan start marks it 'interrupted'.
     // That is accepted: no rows are lost, and no receipt is written for a run that did not finish.

@@ -24,7 +24,7 @@ const PLAIN = 'Build forecasting models and weekly dashboards for the finance te
 const classify = (overrides, { policy = POLICY, profile = PROFILE } = {}) => classifyRole(record({ description: PLAIN, ...overrides }), { policy, profile });
 
 test('[E1] a contract/fixed-term/temporary/part-time/practicum title in direction is kept for review under a student search', () => {
-  for (const title of ['[redacted] Practicum', 'Data Analyst (Contract)', 'Data Scientist - Fixed Term', 'Temporary Data Analyst',
+  for (const title of ['Applied Analytics Practicum', 'Data Analyst (Contract)', 'Data Scientist - Fixed Term', 'Temporary Data Analyst',
     'Part-Time Analytics Associate', 'Software Engineer (Contract)']) {
     const result = classify({ title });
     assert.deepEqual([result.kind, result.lane], ['review', 'new'], `${title}: ${JSON.stringify(result.flags)}`);

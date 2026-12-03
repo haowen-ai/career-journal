@@ -34,8 +34,8 @@
     "exclusions": ["no-return-offer"]
   },
   "candidate": {
-    "degree": { "level": "masters", "major": "[redacted]", "graduation": "2027-12" },
-    "authorization": { "status": "permanent-resident", "needsSponsorship": false }
+    "degree": { "level": "masters", "major": "Statistics", "graduation": "2028-05" },
+    "authorization": { "status": "citizen", "needsSponsorship": false }
   },
   "materials": {
     "resumePath": null,
@@ -103,4 +103,4 @@ Direction ids: `ai-ml`, `data-science`, `data-analytics`, `data-engineering`, `s
 - [ ] Version `2.0.0`, CHANGELOG (en/zh), `.github/release-notes/2.0.0.md` (en + zh).
 - [ ] Fresh-clone gate: clone the tag, `node --test`, release check, first-run interview dry run with a synthetic profile, `scan run --dry-run` against fixtures.
 - [ ] Upgrade gate: workspace created with v1.1.0 → migrate to 5 → existing records intact → `profile status` lists only missing items.
-- [ ] Dogfood: move the author's local answers sheet and scan settings into their own data home profile (never the repo) and point the daily scan task at `scan run`.
+- [ ] Dogfood: move a maintainer's local answers sheet and scan settings into that maintainer's data home profile (never the repo) and point the daily scan task at `scan run`.
