@@ -13,6 +13,7 @@ import { createSecondOpinion } from './second-opinion.mjs';
 import { usesJevSplit, createJevSplit, reviewJevSplit, jevCounts, jevDependencies } from './jev-split.mjs';
 import { redact } from '../runtime/redact.mjs';
 
+const FIT_LEVELS = ['low','medium','high'];
 const PROFILE_FILES = ['facts.json','review-policy.json','screening-policy.json','review-provenance.json','screening-rules.md','fit-rules.md','resume.txt','profile.json'];
 async function readBounded(file) {
   if ((await stat(file)).size > 2_000_000) throw new Error(`Evaluation file too_large: ${path.basename(file)}`);
@@ -66,7 +67,7 @@ export async function runEval({ setDir, judges, secondOpinion, jev, judgePolicy,
       }
     }
     const cases = new Array(manifest.cases.length);
-    const metrics = { falseAccepts: 0, falseRejects: 0, unexpectedUnclear: 0, codeMismatches: 0, adapterErrors: 0, cases: cases.length, escalations: 0 };
+    const metrics = { falseAccepts: 0, falseRejects: 0, unexpectedUnclear: 0, codeMismatches: 0, fitMismatches: 0, adapterErrors: 0, cases: cases.length, escalations: 0 };
     if ([...profiles.values()].some(({ inputs }) => inputs.policy.judge?.secondOpinion)) metrics.secondOpinion = { asked: 0, agreed: 0, escalated: 0, errors: 0 };
     if ([...profiles.values()].some(({ inputs }) => usesJevSplit(inputs.policy))) metrics.jev = jevCounts();
     let next = 0;
@@ -78,6 +79,7 @@ export async function runEval({ setDir, judges, secondOpinion, jev, judgePolicy,
         seenIds.add(item.id);
         const profile = profiles.get(item.profile); if (!profile) throw new Error(`Unknown evaluation profile: ${item.profile}`);
         if (!['eligible','not_eligible','unclear'].includes(item.expected?.decision) || !Array.isArray(item.expected.acceptable) || !item.expected.acceptable.every((d) => ['eligible','not_eligible','unclear'].includes(d))) throw new Error(`Invalid expected decision: ${item.id}`);
+        if (item.expected.fit !== undefined && (!Array.isArray(item.expected.fit) || !item.expected.fit.length || !item.expected.fit.every((level) => FIT_LEVELS.includes(level)))) throw new Error(`Invalid expected fit: ${item.id}`);
         const text = await readBounded(within(setDir, item.fetch)); fixtures[item.fetch] = text;
         const snapshot = JSON.parse(text);
         const identity = validateSnapshot(item.posting, snapshot);
@@ -121,15 +123,17 @@ export async function runEval({ setDir, judges, secondOpinion, jev, judgePolicy,
         const falseReject = verdict.decision === 'not_eligible' && ['eligible','unclear'].includes(item.expected.decision);
         const unexpectedUnclear = verdict.decision === 'unclear' && !item.expected.acceptable.includes('unclear');
         const codeMismatch = item.expected.code != null && verdict.code !== item.expected.code;
+        // A case naming acceptable fit levels fails when the final fit differs or is missing.
+        const fitMismatch = item.expected.fit !== undefined && !item.expected.fit.includes(verdict.fit?.level);
         metrics.falseAccepts += Number(falseAccept); metrics.falseRejects += Number(falseReject); metrics.unexpectedUnclear += Number(unexpectedUnclear);
-        metrics.codeMismatches += Number(codeMismatch); metrics.adapterErrors += Number(adapterError);
+        metrics.codeMismatches += Number(codeMismatch); metrics.fitMismatches += Number(fitMismatch); metrics.adapterErrors += Number(adapterError);
         cases[index] = { id: item.id, profile: item.profile, decision: verdict.decision, code: verdict.code, escalated, identity, attempts,
-          expected: item.expected, falseAccept, falseReject, unexpectedUnclear, verdict };
+          expected: item.expected, falseAccept, falseReject, unexpectedUnclear, fitMismatch, verdict };
       }
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, cases.length) }, execute));
     const pass = metrics.falseAccepts <= manifest.gate.maxFalseAccepts && metrics.falseRejects <= manifest.gate.maxFalseRejects
-      && metrics.unexpectedUnclear <= manifest.gate.maxUnexpectedUnclear && metrics.codeMismatches === 0 && metrics.adapterErrors === 0;
+      && metrics.unexpectedUnclear <= manifest.gate.maxUnexpectedUnclear && metrics.codeMismatches === 0 && metrics.fitMismatches === 0 && metrics.adapterErrors === 0;
     const record = { setId: manifest.setId, fixtureHash: dependencyHash(fixtures), deps, passedAt: pass ? new Date().toISOString() : null, metrics };
     return { cases, metrics, pass, record };
   } finally { await rm(work, { recursive: true, force: true }); }

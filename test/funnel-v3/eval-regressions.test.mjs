@@ -436,3 +436,58 @@ test('[B] an unclear criterion citing only availability and has facts together i
   const verdict = await decideWith({ text, facts: AVAILABILITY_FACTS, judged: decided([{ term: summer2027, offices: [chicago], remote: none }], [criterion]) });
   assert.equal(verdict.decision, 'eligible', why(verdict));
 });
+
+// ===================================================================== R17
+
+test('[B] a case may name acceptable fit levels; a different or missing final fit is a fitMismatch and fails the gate (eval R17)', async () => {
+  const { runEval } = await evalModule();
+  const title = 'Data Science Intern';
+  const text = (marker) => `${posting()}\nCase marker ${marker}.\n`;
+  const degree = { key: 'degree', status: 'meets', quote: "Currently pursuing a Bachelor's or Master's degree in Statistics, Computer Science, or a related field.", clause_alternatives: [], fact_ids: ['degree'] };
+  const fitAt = (level) => ({ ...decided([{ term: summer2027, offices: [chicago], remote: none }], [degree]), fit: { level, strengths: [], gaps: [] } });
+  const outputs = { hit: fitAt('high'), miss: fitAt('low'), plain: fitAt('low') };
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cj-eval-r17-'));
+  const build = async (cases) => {
+    await writeFile(path.join(directory, 'manifest.json'), JSON.stringify({ setId: 'set-r17', profiles: { a: 'profiles/a' },
+      gate: { maxFalseAccepts: 0, maxFalseRejects: 0, maxUnexpectedUnclear: 0 }, cases }, null, 2));
+  };
+  const item = (id, expected, fetch = `cases/${id}/fetch.json`) => ({ id, profile: 'a', fetch, expected,
+    posting: { url: `https://job-boards.greenhouse.io/exampleeval/jobs/${id}`, company: 'Example Eval Co', title, requisition: null, firstSeen: '2026-09-15T00:00:00.000Z' } });
+  const eligible = (fit) => ({ decision: 'eligible', acceptable: ['eligible'], ...(fit === undefined ? {} : { fit }) });
+  const judges = () => ({ primary: fakeJudge({ tier: 'primary', answers: (request) => ({ output: outputs[request.postingId] }) }),
+    escalation: fakeJudge({ tier: 'escalation', answers: (request) => ({ output: outputs[request.postingId] }) }) });
+  try {
+    await writeReviewFiles(path.join(directory, 'profiles', 'a'));
+    for (const id of ['hit1', 'hit2', 'miss1', 'miss2', 'plain', 'gone']) {
+      const url = `https://job-boards.greenhouse.io/exampleeval/jobs/${id}`;
+      await mkdir(path.join(directory, 'cases', id), { recursive: true });
+      const snapshot = id === 'gone' ? { ok: false, httpStatus: 404, finalUrl: url, text: '' } : page(url, text(id), { title, company: 'Example Eval Co' });
+      await writeFile(path.join(directory, 'cases', id, 'fetch.json'), JSON.stringify(snapshot));
+    }
+    Object.assign(outputs, { hit1: outputs.hit, hit2: outputs.hit, miss1: outputs.miss, miss2: outputs.miss });
+
+    await build([item('hit1', eligible(['high'])), item('hit2', eligible(['medium', 'high'])), item('plain', eligible())]);
+    const passing = await runEval({ setDir: directory, concurrency: 1, judges: judges() });
+    assert.equal(passing.metrics.fitMismatches, 0, JSON.stringify(passing.metrics));
+    assert.deepEqual(passing.cases.map((c) => c.fitMismatch), [false, false, false]);
+    assert.equal(passing.pass, true);
+
+    // A wrong level and a missing fit (the identity check fails, so no judgment and no fit) each count once.
+    await build([item('hit1', eligible(['high'])), item('miss1', eligible(['high', 'medium'])),
+      item('gone', { decision: 'unclear', acceptable: ['unclear'], code: 'not_found', fit: ['medium'] }), item('plain', eligible())]);
+    const failing = await runEval({ setDir: directory, concurrency: 1, judges: judges() });
+    assert.equal(failing.metrics.fitMismatches, 2, JSON.stringify(failing.metrics));
+    assert.deepEqual(failing.cases.map((c) => c.fitMismatch), [false, true, true, false]);
+    assert.equal(failing.metrics.falseAccepts + failing.metrics.falseRejects + failing.metrics.unexpectedUnclear + failing.metrics.codeMismatches, 0, 'only fit differs');
+    assert.equal(failing.pass, false);
+    assert.equal(failing.record.passedAt, null);
+
+    // expected.fit must be a non-empty array of known levels.
+    for (const bad of [[], ['great'], 'high', [null]]) {
+      await build([item('miss2', eligible(bad))]);
+      await assert.rejects(runEval({ setDir: directory, concurrency: 1, judges: judges() }), /Invalid expected fit: miss2/, JSON.stringify(bad));
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
