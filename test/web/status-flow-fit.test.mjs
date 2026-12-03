@@ -53,6 +53,8 @@ test('fitOutcomes compares only applications old enough to have an answer and na
   const undated = fitOutcomes([...many('ud', 'low', 20, { status: 'interview', appliedAt: null }), ...many('hu', 'high', 19), app('hu1', 'high', { status: 'interview', appliedAt: old })], { now });
   assert.deepEqual([undated.rows.find((item) => item.level === 'low').submitted, undated.rows.find((item) => item.level === 'low').recent], [0, 20], 'undated applications are not comparable');
   assert.equal(undated.best, 'high');
+  const evented = fitOutcomes([app('ev', 'low', { status: 'interview', appliedAt: null, submittedTime: Date.parse(old) })], { now });
+  assert.equal(evented.rows.find((item) => item.level === 'low').submitted, 1, 'the earliest submission event dates an application with no appliedAt');
 });
 
 test('a flow node list keeps only the selected fit level; other groups ignore fit', () => {

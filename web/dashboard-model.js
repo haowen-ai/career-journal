@@ -359,8 +359,10 @@ export function fitOutcomes(applications, { now = Date.now(), matureDays = 21, m
     const nodes = statusFlowNodes(application);
     if (!nodes.length) continue;
     const row = byLevel.get(fitLevel(application.fit));
-    // An application with no usable submission date cannot be shown to be old enough, so it is not comparable.
-    const applied = Date.parse(application.appliedAt ?? '');
+    // Submission date: appliedAt, else the earliest submission event (`submittedTime`, ms). An application with
+    // neither cannot be shown to be old enough, so it is not comparable.
+    const parsed = Date.parse(application.appliedAt ?? '');
+    const applied = Number.isFinite(parsed) ? parsed : Number(application.submittedTime ?? NaN);
     if (!Number.isFinite(applied) || applied > cutoff) { row.recent += 1; continue; }
     row.submitted += 1;
     if (nodes.includes('assessment') || nodes.includes('interview')) row.progressed += 1;

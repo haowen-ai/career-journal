@@ -274,10 +274,12 @@ export function dashboardIndex(db, { aiPlatforms = [] } = {}) {
   const rows = db.prepare(`WITH
     e AS (SELECT application_id, MAX(dashboard_time(COALESCE(recorded_at, observed_at, occurred_at))) activity,
       MAX(event_type = 'application_submitted' OR dashboard_submitted_status(status_after)) submitted,
-      MAX(lower(status_after) = 'assessment') assessment
+      MAX(lower(status_after) = 'assessment') assessment,
+      MIN(CASE WHEN event_type IN ('application_submitted', 'submitted') OR dashboard_submitted_status(status_after)
+        THEN dashboard_time(COALESCE(occurred_at, observed_at, recorded_at)) END) submittedTime
       FROM application_events GROUP BY application_id),
     r AS (SELECT application_id, MAX(MAX(dashboard_time(recorded_at), dashboard_time(submitted_at))) activity,
-      MAX(lifecycle = 'submitted') submitted FROM artifacts GROUP BY application_id),
+      MAX(lifecycle = 'submitted') submitted, MIN(NULLIF(dashboard_time(submitted_at), 0)) submittedTime FROM artifacts GROUP BY application_id),
     t AS (SELECT application_id, SUM(status = 'open') open, MAX(kind = 'assessment') assessment,
       MAX(kind = 'interview') interview, MAX(kind = 'assessment' AND status = 'open') openAssessment,
       MAX(kind = 'interview' AND status = 'open' AND COALESCE(due_at, '') != '') openInterviewDated,
@@ -286,6 +288,7 @@ export function dashboardIndex(db, { aiPlatforms = [] } = {}) {
     SELECT a.id, company, role, external_id externalId, status, applied_at appliedAt,
       created_at createdAt, skip_reason skipReason, fit, posted_at postedAt, deadline_at deadlineAt,
       COALESCE(e.submitted, 0) OR COALESCE(r.submitted, 0) submitted,
+      NULLIF(MIN(COALESCE(NULLIF(e.submittedTime, 0), 9e15), COALESCE(r.submittedTime, 9e15)), 9e15) submittedTime,
       COALESCE(t.open, 0) open,
       COALESCE(t.assessment, 0) OR COALESCE(e.assessment, 0) OR lower(status) = 'assessment' reachedAssessment,
       COALESCE(t.interview, 0) OR lower(status) IN ('interview', 'offer', 'accepted', 'declined') reachedInterview,
