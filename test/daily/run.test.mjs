@@ -73,11 +73,12 @@ test('stage order and argv match the nightly, as a golden list', async () => wit
   assert.equal(lines.at(-1), ID);
   const annotate = fake.calls.find((call) => call.name === 'annotate').argv;
   const hits = annotate[annotate.indexOf('--hits') + 1];
+  // The mail search starts first and runs alongside scan, review and fit; its stage is still recorded in the usual order.
   const golden = [
+    'MAIL',
     ['scan', 'run', '--run-id', `${ID}:scan`, '--parent-run-id', ID, '--json', '--home', home],
     ['review', 'run', '--run-id', `${ID}:review`, '--parent-run-id', ID, '--json', '--home', home],
     ['review', 'fit-backfill', '--apply', '--json', '--home', home],
-    'MAIL',
     ['review', 'annotate', '--hits', hits, '--json', '--home', home],
     ['review', 'report', '--run-id', `${ID}:review`, '--lang', 'en', '--home', home],
     ['prune', '--apply', '--run-id', `${ID}:prune`, '--parent-run-id', ID, '--protect', ID, '--json', '--home', home],
@@ -98,6 +99,29 @@ test('stage order and argv match the nightly, as a golden list', async () => wit
   assert.equal(fake.calls.find((call) => call.name === 'mail').timeout, Infinity);
   assert.ok(lines.includes(`RECEIPT ${ID}: ok`));
 }));
+
+test('the mail search runs alongside scan; a busy exit waits for it and never annotates its hits', async () => {
+  await withHome(async (home) => {
+    const fake = fakeExec({ scan: { code: 75 } });
+    const events = [];
+    const exec = async (argv, timeout) => {
+      if (argv[0] === '/stub/mail-search') {
+        events.push('mail-start');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        events.push('mail-end');
+        return { code: 0, stdout: `${hit}\n`, stderr: '' };
+      }
+      const result = await fake.exec(argv, timeout);
+      events.push(fake.calls.at(-1).name);
+      return result;
+    };
+    const { code } = await daily(home, { exec });
+    assert.equal(code, 75);
+    assert.ok(events.indexOf('mail-start') < events.indexOf('scan'), events.join(','));
+    assert.ok(events.indexOf('mail-end') < events.indexOf('finalize'), 'finalize waits for the in-flight search');
+    assert.equal(events.includes('annotate'), false);
+  });
+});
 
 test('busy at scan or review marks the rest unknown and finalizes; mail none leaves mail out', async () => {
   await withHome(async (home) => {
@@ -209,16 +233,19 @@ test('mail: an invalid search is rejected whole, a failed search is unknown, non
   });
 });
 
-test('apple-mail starts Mail and checks for new mail before the search', async () => withHome(async (home) => {
+test('apple-mail starts Mail and checks for new mail before the search, first and alongside scan', async () => withHome(async (home) => {
   const fake = fakeExec({ osascript: undefined });
   await daily(home, { exec: async (argv, timeout) => {
     if (argv[0] === '/usr/bin/osascript' && argv[1]?.endsWith('.applescript')) { fake.calls.push({ name: 'apple-search', argv }); return { code: 0, stdout: hit, stderr: '' }; }
     return fake.exec(argv, timeout);
   } }, { platform: 'darwin' });
   const names = fake.calls.map((call) => call.name);
-  assert.deepEqual(names.slice(3, 6), ['open', 'mail-check', 'apple-search']);
-  assert.deepEqual(fake.calls[3].argv, ['/usr/bin/open', '-g', '-a', 'Mail']);
-  assert.deepEqual(fake.calls[5].argv.slice(2), ['30', '10000']);
+  const at = (name) => names.indexOf(name);
+  assert.ok(at('open') >= 0 && at('open') < at('mail-check') && at('mail-check') < at('apple-search'), names.join(','));
+  assert.ok(at('apple-search') < at('annotate'), 'annotate waits for the search');
+  assert.equal(at('open'), 0, 'Mail starts before scan');
+  assert.deepEqual(fake.calls[at('open')].argv, ['/usr/bin/open', '-g', '-a', 'Mail']);
+  assert.deepEqual(fake.calls[at('apple-search')].argv.slice(2), ['30', '10000']);
 }, { policy: { mail: { source: 'apple-mail' } } }));
 
 test('report file name with and without a tag, written atomically, in the configured dir and language', async () => {
