@@ -1,5 +1,5 @@
-import { existsSync, linkSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -24,44 +24,20 @@ function localParts(date, timeZone) {
 export const dailyIdFor = (date, timeZone) => { const parts = localParts(date, timeZone); return `daily-${parts.date}-${parts.time}`; };
 export const localDateFor = (date, timeZone) => localParts(date, timeZone).date;
 
-// Non-blocking single-runner lock. The lock file is created complete and atomically: the pid is written to a private
-// temporary file first, then hard-linked to the lock path (link fails if the lock exists), so no runner ever sees an
-// empty or half-written lock. A lock whose pid is dead is taken over by renaming it aside and checking that the file
-// moved still holds that dead pid; if a contender had already replaced it with a live lock, that lock is put back.
-function readPid(file) {
-  try { const pid = Number(readFileSync(file, 'utf8')); return Number.isInteger(pid) && pid > 0 ? pid : null; } catch { return undefined; }
-}
-function alive(pid) {
-  try { process.kill(pid, 0); return true; } catch (probe) { return probe.code === 'EPERM'; }
-}
+// Non-blocking single-runner lock with the semantics of flock(2), as the private wrapper used: an exclusive SQLite
+// transaction on a small lock database, held for the whole run. The operating system drops it when the holder exits
+// or dies, so there is no stale lock to take over and no takeover race. A second runner gets SQLITE_BUSY at once.
 export function acquireLock(file) {
-  const mine = String(process.pid);
-  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, mine, { mode: 0o600 });
+  const db = new DatabaseSync(file);
   try {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        linkSync(temporary, file);
-        return () => { try { if (readFileSync(file, 'utf8') === mine) unlinkSync(file); } catch { /* gone */ } };
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-      }
-      const owner = readPid(file);
-      if (owner === undefined) continue; // removed between link and read: try again
-      if (owner !== null && alive(owner)) return null;
-      const aside = `${file}.${randomUUID()}.stale`;
-      try { renameSync(file, aside); } catch { continue; }
-      const moved = readPid(aside);
-      if (moved === owner) { unlinkSync(aside); continue; }
-      // A contender replaced the stale lock first: restore its lock and stand down.
-      try { linkSync(aside, file); } catch { /* a third runner holds it */ }
-      unlinkSync(aside);
-      return null;
-    }
-    return null;
-  } finally {
-    try { unlinkSync(temporary); } catch { /* already gone */ }
+    db.exec('PRAGMA busy_timeout=0');
+    db.exec('BEGIN EXCLUSIVE');
+  } catch (error) {
+    db.close();
+    if (/busy|locked/i.test(String(error?.message))) return null;
+    throw error;
   }
+  return () => { try { db.exec('ROLLBACK'); } catch { /* already released */ } db.close(); };
 }
 
 // Frames only (function:line), never messages or values: an exception may carry private paths or config.
@@ -95,7 +71,7 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
       dailyId = dailyIdFor(start, config.timezone);
       settings = dailySettings(config, home);
       // Never overwrite another invocation's daily receipt (including same-minute reruns).
-      release = acquireLock(path.join(root, 'daily.lock'));
+      release = acquireLock(path.join(root, 'daily-lock.sqlite'));
       if (!release || existsSync(path.join(root, 'runs', `${dailyId}.json`))) { exit = 75; return exit; }
       const policy = JSON.parse(await readFile(path.join(root, 'profile', 'review-policy.json'), 'utf8'));
       // No time caps on scan or review by default: every due review is finished. Per-call timeouts inside the CLI

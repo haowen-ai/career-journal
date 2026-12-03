@@ -248,18 +248,22 @@ test('report file name with and without a tag, written atomically, in the config
 
 test('the lock and a same-minute rerun give 75 without running a stage; the last line is still the daily id', async () => {
   await withHome(async (home) => {
-    await writeFile(path.join(home, '.career-journal', 'daily.lock'), String(process.pid));
+    const { acquireLock } = await import('../../src/daily/run.mjs');
+    const held = acquireLock(path.join(home, '.career-journal', 'daily-lock.sqlite'));
     const fake = fakeExec();
     const { code, lines } = await daily(home, fake);
+    held();
     assert.equal(code, 75);
     assert.equal(lines.at(-1), ID);
     assert.equal(fake.calls.filter((call) => call.name !== 'receipt').length, 0);
   });
   await withHome(async (home) => {
-    await writeFile(path.join(home, '.career-journal', 'daily.lock'), '999999999');
     const { code } = await daily(home, fakeExec());
-    assert.equal(code, 0, 'a lock left by a dead process is taken over');
-    assert.equal(existsSync(path.join(home, '.career-journal', 'daily.lock')), false, 'the lock is released');
+    assert.equal(code, 0, 'no lock left behind by an earlier run blocks this one');
+    const { acquireLock } = await import('../../src/daily/run.mjs');
+    const after = acquireLock(path.join(home, '.career-journal', 'daily-lock.sqlite'));
+    assert.equal(typeof after, 'function', 'the lock is released when the run ends');
+    after();
   });
   await withHome(async (home) => {
     await mkdir(path.join(home, '.career-journal', 'runs'));
@@ -341,27 +345,30 @@ test('the full receipt path with mail none exits 0 through the real daily-finali
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('acquireLock: atomic, complete lock file; a live owner blocks; a dead or empty lock is taken over; no temp files remain', async () => {
+test('acquireLock: a held lock blocks a second runner; release and the death of the holder free it', async () => {
   const { acquireLock } = await import('../../src/daily/run.mjs');
-  const { mkdtemp, readdir, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { spawn } = await import('node:child_process');
   const os = await import('node:os');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'daily-lock-'));
-  const file = path.join(dir, 'daily.lock');
+  const file = path.join(dir, 'daily-lock.sqlite');
   try {
     const release = acquireLock(file);
     assert.equal(typeof release, 'function');
-    assert.equal(await readFile(file, 'utf8'), String(process.pid), 'the lock holds the pid from the moment it exists');
-    assert.equal(acquireLock(file), null, 'a live owner blocks a second runner');
+    assert.equal(acquireLock(file), null, 'a second runner is refused while the lock is held');
     release();
-    assert.deepEqual(await readdir(dir), [], 'released, and no temporary or aside files left');
-    await writeFile(file, '999999999');
-    const fromDead = acquireLock(file);
-    assert.equal(typeof fromDead, 'function', 'a dead owner is taken over');
-    fromDead();
-    await writeFile(file, '');
-    const fromEmpty = acquireLock(file);
-    assert.equal(typeof fromEmpty, 'function', 'an empty lock (crash before the old writer finished) is taken over');
-    fromEmpty();
-    assert.deepEqual(await readdir(dir), []);
+    const again = acquireLock(file);
+    assert.equal(typeof again, 'function', 'released locks can be taken again');
+    again();
+    // A holder that is killed without releasing: the OS drops its lock, so the next runner proceeds.
+    const holder = spawn(process.execPath, ['--input-type=module', '-e',
+      `import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(${JSON.stringify(file)}); db.exec('BEGIN EXCLUSIVE'); console.log('held'); setInterval(() => {}, 1000);`]);
+    await new Promise((resolve) => holder.stdout.once('data', resolve));
+    assert.equal(acquireLock(file), null, 'blocked by the other process');
+    holder.kill('SIGKILL');
+    await new Promise((resolve) => holder.once('exit', resolve));
+    const afterDeath = acquireLock(file);
+    assert.equal(typeof afterDeath, 'function', 'a dead holder leaves no stale lock');
+    afterDeath();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
