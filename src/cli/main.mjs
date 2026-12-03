@@ -24,6 +24,7 @@ Commands:
   queue         List or verify queued roles before applying
   review        Fetch, judge, resolve and report official postings; finalize daily receipts
   prune         Report retention changes, or apply them with --apply
+  daily         Run the whole nightly with one command (daily run), or schedule it (daily install)
 
 Options:
   -h, --help     Show this help
