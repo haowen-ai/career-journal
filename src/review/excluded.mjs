@@ -17,7 +17,9 @@ export function companyExcluded(company, policy = {}) {
   if (!company || !String(company).trim()) return null;
   const aliases = policy.companyAliases;
   if (sameCompany(policy.reallowedCompanies, company, aliases)) return null;
-  const listed = (list) => (list ?? []).find((name) => companyKey(name, aliases) === companyKey(company, aliases));
+  // Asked for every scanned row: the row's own key is computed once, not once per listed name.
+  const key = companyKey(company, aliases);
+  const listed = (list) => (list ?? []).find((name) => companyKey(name, aliases) === key);
   const user = listed(policy.overrideExcludedCompanies);
   if (user) return { source: 'user', match: user };
   const pattern = (policy.overrideExcludedPatterns ?? []).find((value) => compiled(value).test(String(company).trim()));

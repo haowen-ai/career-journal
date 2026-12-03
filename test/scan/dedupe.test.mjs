@@ -5,7 +5,9 @@ import {
   companyKey,
   dedupeRoles,
   requisitionKey,
+  titleContainment,
   titleSimilarity,
+  titleTokens,
 } from '../../src/scan/dedupe.mjs';
 
 const role = (fields) => ({ source: 'greenhouse', sourceId: '1', company: 'Example Corp', title: 'Machine Learning Intern', locations: [], url: null, ...fields });
@@ -32,6 +34,33 @@ test('company keys drop legal suffixes and honour aliases', () => {
   assert.equal(companyKey('The Example Company'), 'example');
   assert.equal(companyKey('Example Labs'), 'examplelabs');
   assert.equal(companyKey('Example Social', { 'Example Social': 'Example Platforms' }), companyKey('Example Platforms'));
+});
+
+test('cached company keys follow an alias map that is edited after first use', () => {
+  const aliases = { 'Example Social': 'Example Platforms' };
+  assert.equal(companyKey('Example Social', aliases), 'exampleplatforms');
+  aliases['Example Social'] = 'Example Holdings';
+  assert.equal(companyKey('Example Social', aliases), 'exampleholdings');
+  aliases['Other Social'] = 'Example Holdings';
+  assert.equal(companyKey('Other Social', aliases), 'exampleholdings');
+  delete aliases['Example Social'];
+  assert.equal(companyKey('Example Social', aliases), 'examplesocial');
+  assert.equal(companyKey('Example Social', null), 'examplesocial');
+  const frozen = Object.freeze({ 'Example Social': 'Example Platforms' });
+  assert.equal(companyKey('Example Social', frozen), 'exampleplatforms');
+  assert.equal(companyKey('Example Social', frozen), 'exampleplatforms');
+  assert.equal(companyKey('Example Platforms Inc.', frozen), 'exampleplatforms');
+  assert.equal(companyKey(undefined), '');
+});
+
+test('title tokens are a fresh set per call; cached comparisons stay the same', () => {
+  const tokens = titleTokens('Data Science Intern - Global Decision Science');
+  tokens.add('mutated');
+  assert.ok(!titleTokens('Data Science Intern - Global Decision Science').has('mutated'));
+  const pairs = [['Machine Learning Intern', 'Data Analyst Intern'], ['Campus Graduate Summer Internship Program - 2027 Global Decision Science', 'Data Science Intern - Global Decision Science']];
+  const first = pairs.map(([left, right]) => [titleSimilarity(left, right), titleContainment(left, right)]);
+  assert.deepEqual(first, [[0.2, 0], [0.4, 0.75]]);
+  assert.deepEqual(pairs.map(([left, right]) => [titleSimilarity(left, right), titleContainment(left, right)]), first);
 });
 
 test('title similarity ignores punctuation and simple word forms', () => {

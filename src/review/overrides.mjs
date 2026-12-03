@@ -167,7 +167,8 @@ export const reallowed = (company, policy = {}) => sameCompany(policy.reallowedC
 // The screening policy as delivery and scanning apply it. The input object is not modified.
 export function withOverrides(screeningPolicy = {}, overrides) {
   const o = overrides ?? emptyOverrides();
-  const aliases = { ...(screeningPolicy.companyAliases ?? {}), ...(o.aliases ?? {}) };
+  // Frozen: every company comparison of a scan reads it, and companyKey reuses the alias table of a frozen map unchecked.
+  const aliases = Object.freeze({ ...(screeningPolicy.companyAliases ?? {}), ...(o.aliases ?? {}) });
   const kept = (list) => (list ?? []).filter((company) => !sameCompany(o.reallowedCompanies, company, aliases));
   return { ...screeningPolicy,
     userExcludedCompanies: [...kept(screeningPolicy.userExcludedCompanies), ...kept(o.excludedCompanies)],

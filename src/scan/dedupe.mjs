@@ -13,16 +13,52 @@ const LEGAL_SUFFIXES = new Set(['inc', 'incorporated', 'llc', 'llp', 'lp', 'ltd'
 const TITLE_STOPWORDS = new Set(['a', 'an', 'and', 'the', 'of', 'for', 'to', 'in', 'at', 'with', 'or', 'on']);
 const TITLE_STEMS = new Map([['internship', 'intern'], ['internships', 'intern'], ['engineering', 'engineer'], ['scientist', 'science']]);
 
-export function companyKey(name, aliases = {}) {
+function plainCompanyKey(name) {
   const words = normalizeText(name).replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
   while (words.length > 1 && LEGAL_SUFFIXES.has(words.at(-1))) words.pop();
   if (words.length > 1 && words[0] === 'the') words.shift();
-  const key = words.join('');
-  const aliasTable = Object.fromEntries(Object.entries(aliases ?? {}).map(([alias, canonical]) => [companyKey(alias), companyKey(canonical)]));
-  return aliasTable[key] ?? key;
+  return words.join('');
 }
 
-export function titleTokens(title) {
+// companyKey runs several times per scanned row (exclusions, sizes, candidates), so both of its parts are cached: the
+// key of a name string, and the alias table of an alias map. A cached table is reused only while the map still holds
+// exactly the entries it was built from (checked on every call unless the map is frozen), so an edited map is rebuilt.
+const KEY_CACHE_LIMIT = 50_000;
+const plainKeys = new Map();
+function cachedPlainKey(name) {
+  if (typeof name !== 'string') return plainCompanyKey(name);
+  let key = plainKeys.get(name);
+  if (key === undefined) {
+    if (plainKeys.size >= KEY_CACHE_LIMIT) plainKeys.clear();
+    plainKeys.set(name, key = plainCompanyKey(name));
+  }
+  return key;
+}
+const aliasTables = new WeakMap();
+// An alias side is keyed as companyKey(name) with no aliases: the plain key, looked up in an empty table.
+const unaliasedKey = (name) => { const key = cachedPlainKey(name); return {}[key] ?? key; };
+const buildAliasTable = (entries) => Object.fromEntries(entries.map(([alias, canonical]) => [unaliasedKey(alias), unaliasedKey(canonical)]));
+const EMPTY_TABLE = Object.freeze({});
+function aliasTableOf(aliases) {
+  if (!aliases || typeof aliases !== 'object') return buildAliasTable(Object.entries(aliases ?? {}));
+  const cached = aliasTables.get(aliases);
+  // A frozen map cannot have changed since its table was built.
+  if (cached && Object.isFrozen(aliases)) return cached.table;
+  const entries = Object.entries(aliases);
+  if (!entries.length) return EMPTY_TABLE;
+  if (cached && cached.entries.length === entries.length
+    && cached.entries.every(([alias, canonical], index) => entries[index][0] === alias && entries[index][1] === canonical)) return cached.table;
+  const table = buildAliasTable(entries);
+  aliasTables.set(aliases, { entries, table });
+  return table;
+}
+
+export function companyKey(name, aliases = {}) {
+  const key = cachedPlainKey(name);
+  return aliasTableOf(aliases)[key] ?? key;
+}
+
+function computeTitleTokens(title) {
   const tokens = normalizeText(title).replace(/co-op/g, 'coop').replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ').filter(Boolean);
   const result = new Set();
   for (const raw of tokens) {
@@ -34,9 +70,29 @@ export function titleTokens(title) {
   return result;
 }
 
+// Title comparisons run against every same-company candidate, so each title string's tokens are computed once. The
+// cached sets are read-only inside this module; titleTokens hands every caller its own copy.
+const memo = (compute) => {
+  const cache = new Map();
+  return (title) => {
+    if (typeof title !== 'string') return compute(title);
+    let value = cache.get(title);
+    if (value === undefined) {
+      if (cache.size >= KEY_CACHE_LIMIT) cache.clear();
+      cache.set(title, value = compute(title));
+    }
+    return value;
+  };
+};
+const cachedTitleTokens = memo(computeTitleTokens);
+
+export function titleTokens(title) {
+  return new Set(cachedTitleTokens(title));
+}
+
 export function titleSimilarity(left, right) {
-  const a = titleTokens(left);
-  const b = titleTokens(right);
+  const a = cachedTitleTokens(left);
+  const b = cachedTitleTokens(right);
   if (!a.size && !b.size) return 1;
   let shared = 0;
   for (const token of a) if (b.has(token)) shared += 1;
@@ -50,9 +106,7 @@ const GENERIC_TITLE_TOKENS = new Set(['intern', 'coop', 'summer', 'fall', 'winte
   'graduate', 'grad', 'master', 'masters', 'm', 'ms', 'phd', 'undergraduate', 'student', 'early', 'career', 'new', 'york', 'ny',
   'nyc', 'city', 'remote', 'us', 'usa', 'united', 'state', 'ii', 'iii', 'i', 'associate', 'analyst', 'engineer', 'level']);
 
-function distinctiveTokens(title) {
-  return new Set([...titleTokens(title)].filter((token) => !GENERIC_TITLE_TOKENS.has(token) && !/^(19|20)\d\d$/.test(token)));
-}
+const distinctiveTokens = memo((title) => new Set([...cachedTitleTokens(title)].filter((token) => !GENERIC_TITLE_TOKENS.has(token) && !/^(19|20)\d\d$/.test(token))));
 
 // Share of the shorter title's distinctive words found in the other title; 0 when either has fewer than 3.
 export function titleContainment(left, right) {

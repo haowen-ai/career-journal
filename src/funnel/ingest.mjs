@@ -10,6 +10,7 @@ import { autoReopenAllowed } from '../review/reopen-policy.mjs';
 import { listingKeyOf } from '../scan/listing-key.mjs';
 import { DETAIL_SKIPPING_SOURCES, listingSignature, mergedSignature, signatureMatches } from './seen.mjs';
 import { openQuarantine, recoverQuarantined, rememberQuarantined } from './quarantine.mjs';
+import { statement } from '../storage/statements.mjs';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const stable = (value) => Array.isArray(value) ? value.map(stable) : value && typeof value === 'object'
@@ -26,10 +27,10 @@ const EVIDENCE_CODES = new Set(EVIDENCE_DROP_CODES);
 function quarantine(db, record, reason, now) {
   const payload = redact(JSON.stringify({ reason, record }));
   const id = `quarantine:${hash(payload)}`;
-  db.prepare(`INSERT OR IGNORE INTO postings (id,company,title,first_seen,last_seen,listed,created_at,updated_at)
+  statement(db, `INSERT OR IGNORE INTO postings (id,company,title,first_seen,last_seen,listed,created_at,updated_at)
     VALUES (?,'','Quarantined record',?,?,0,?,?)`).run(id, now, now, now, now);
-  if (!db.prepare("SELECT 1 FROM review_log WHERE posting_id=? AND kind='error' AND payload_json=?").get(id, payload)) {
-    db.prepare("INSERT INTO review_log (posting_id,at,stage,kind,payload_json) VALUES (?,?,'scan','error',?)").run(id, now, payload);
+  if (!statement(db, "SELECT 1 FROM review_log WHERE posting_id=? AND kind='error' AND payload_json=?").get(id, payload)) {
+    statement(db, "INSERT INTO review_log (posting_id,at,stage,kind,payload_json) VALUES (?,?,'scan','error',?)").run(id, now, payload);
   }
 }
 
@@ -70,7 +71,7 @@ export function createIngestContext(db, { policy = {} } = {}) {
 // Evidence never reopens a posting whose linked application (any merge member) is withdrawn, by anyone and for any
 // reason, or skipped by the user or a legacy import.
 function evidenceBlocked(db, members) {
-  return db.prepare(`SELECT 1 FROM postings p JOIN applications a ON a.id=p.application_id WHERE p.id IN (SELECT value FROM json_each(?))
+  return statement(db, `SELECT 1 FROM postings p JOIN applications a ON a.id=p.application_id WHERE p.id IN (SELECT value FROM json_each(?))
     AND (a.status='withdrawn' OR a.skip_owner IN ('user','legacy')) LIMIT 1`).get(JSON.stringify(members)) != null;
 }
 
@@ -78,7 +79,7 @@ function effectiveId(db, id) {
   const seen = new Set();
   while (id && !seen.has(id)) {
     seen.add(id);
-    const row = db.prepare('SELECT id,merged_into FROM postings WHERE id=?').get(id);
+    const row = statement(db, 'SELECT id,merged_into FROM postings WHERE id=?').get(id);
     if (!row) return null;
     if (!row.merged_into) return row.id;
     id = row.merged_into;
@@ -103,7 +104,7 @@ function countOnly(db, record, classification, context) {
   let unowned = 0;
   const identity = context.identity ?? { companyAliases: context.companyAliases };
   for (const { alias } of aliasesFor(record, identity)) {
-    const hit = db.prepare('SELECT posting_id FROM posting_aliases WHERE alias=?').get(alias);
+    const hit = statement(db, 'SELECT posting_id FROM posting_aliases WHERE alias=?').get(alias);
     if (!hit) { unowned += 1; continue; }
     owners.add(effectiveId(db, hit.posting_id) ?? hit.posting_id);
   }
@@ -111,8 +112,8 @@ function countOnly(db, record, classification, context) {
   if (!owners.size) return { known: null };
   if (owners.size > 1 || unowned || !certain) return null;
   const [id] = owners;
-  const posting = db.prepare('SELECT id,application_id FROM postings WHERE id=?').get(id);
-  const review = db.prepare('SELECT state,decision,code,hold_owner,flags_json FROM reviews WHERE posting_id=?').get(id);
+  const posting = statement(db, 'SELECT id,application_id FROM postings WHERE id=?').get(id);
+  const review = statement(db, 'SELECT state,decision,code,hold_owner,flags_json FROM reviews WHERE posting_id=?').get(id);
   if (!posting || posting.application_id || !review) return null;
   if (review.state !== 'done' || review.decision !== 'dropped' || review.code !== classification.code || review.hold_owner) return null;
   if (JSON.parse(review.flags_json ?? '[]').includes('manual')) return null;
@@ -135,7 +136,7 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     const { candidates, submitted, userLogged } = context;
     const identity = context.identity ?? identityOptionsOf(policy);
     const reader = currentRecordReader(db);
-    const touchPartition = db.prepare(`INSERT INTO posting_partitions(posting_id,source,partition,last_seen) VALUES (?,?,?,?)
+    const touchPartition = statement(db, `INSERT INTO posting_partitions(posting_id,source,partition,last_seen) VALUES (?,?,?,?)
       ON CONFLICT(posting_id,source,partition) DO UPDATE SET last_seen=MAX(last_seen,excluded.last_seen)`);
     // Keys known before this batch, per source of this list (read once): listing id → { signature, rulesHash }.
     const known = new Map();
@@ -144,20 +145,20 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
       // rules (same transaction): a later return to the old rules must not bring back its early stop over ids stamped
       // here.
       if (!known.has(recordSource) && seen?.rulesHash != null) {
-        db.prepare('UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=? AND rules_hash IS NOT NULL AND rules_hash<>?').run(recordSource, partition, seen.rulesHash);
+        statement(db, 'UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=? AND rules_hash IS NOT NULL AND rules_hash<>?').run(recordSource, partition, seen.rulesHash);
       }
-      if (!known.has(recordSource)) known.set(recordSource, new Map(db.prepare('SELECT listing_id,signature,rules_hash FROM seen_ids WHERE source=? AND partition=?')
+      if (!known.has(recordSource)) known.set(recordSource, new Map(statement(db, 'SELECT listing_id,signature,rules_hash FROM seen_ids WHERE source=? AND partition=?')
         .all(recordSource, partition).map((row) => [row.listing_id, { signature: row.signature, rulesHash: row.rules_hash }])));
       return known.get(recordSource);
     };
-    const remember = seen ? db.prepare('INSERT OR IGNORE INTO seen_ids (source,partition,listing_id,url,first_seen_at,first_run_id) VALUES (?,?,?,?,?,?)') : null;
+    const remember = seen ? statement(db, 'INSERT OR IGNORE INTO seen_ids (source,partition,listing_id,url,first_seen_at,first_run_id) VALUES (?,?,?,?,?,?)') : null;
     // Plan 2026-11-17: every enumerated row marks its id as present; a classified row stamps the rules it was classified
     // under, its signature and its posting; a deferred row clears its rules hash so the next run reads it with details.
-    const unmarkList = seen ? db.prepare('UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=?') : null;
-    const recordSizeDrop =db.prepare('INSERT OR IGNORE INTO scan_size_drops (company,first_dropped_at) VALUES (?,?)');
-    const touchSeen = seen ? db.prepare('UPDATE seen_ids SET last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
-    const deferSeen = seen ? db.prepare('UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
-    const stampSeen = seen ? db.prepare(`UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
+    const unmarkList = seen ? statement(db, 'UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=?') : null;
+    const recordSizeDrop =statement(db, 'INSERT OR IGNORE INTO scan_size_drops (company,first_dropped_at) VALUES (?,?)');
+    const touchSeen = seen ? statement(db, 'UPDATE seen_ids SET last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
+    const deferSeen = seen ? statement(db, 'UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
+    const stampSeen = seen ? statement(db, `UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
       WHERE source=? AND partition=? AND listing_id=?`) : null;
     // Open quarantined rows of this list, read once per source: a valid row with the same key closes one.
     const quarantinedKeys = new Map();
@@ -225,7 +226,7 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
         if (counted.known) {
           // Census membership stays current without an observation or sighting row.
           touchPartition.run(counted.known, record.source, partition, now);
-          db.prepare('UPDATE postings SET last_seen=?,listed=?,updated_at=? WHERE id=?').run(now, record.listed === false ? 0 : 1, now, counted.known);
+          statement(db, 'UPDATE postings SET last_seen=?,listed=?,updated_at=? WHERE id=?').run(now, record.listed === false ? 0 : 1, now, counted.known);
         }
         continue;
       }
@@ -234,25 +235,25 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
       const id = resolved.postingId;
       stamp?.(id);
       if (resolved.created) counts.newPostings += 1;
-      const posting = db.prepare('SELECT * FROM postings WHERE id=?').get(id);
-      const application = posting.application_id ? db.prepare('SELECT * FROM applications WHERE id=?').get(posting.application_id) : null;
+      const posting = statement(db, 'SELECT * FROM postings WHERE id=?').get(id);
+      const application = posting.application_id ? statement(db, 'SELECT * FROM applications WHERE id=?').get(posting.application_id) : null;
       const fields = JSON.stringify(stable(record));
       // A partition is census membership, not a content change for a shared listing.
       const { partition: ignored, ...content } = record;
       const contentHash = hash(JSON.stringify(stable(content)));
-      const previous = db.prepare('SELECT * FROM observations WHERE posting_id=? AND source=? ORDER BY observed_at DESC,rowid DESC LIMIT 1').get(id, record.source);
+      const previous = statement(db, 'SELECT content_hash FROM observations WHERE posting_id=? AND source=? ORDER BY observed_at DESC,rowid DESC LIMIT 1').get(id, record.source);
       const changed = previous && previous.content_hash !== contentHash;
-      db.prepare(`INSERT OR IGNORE INTO observations (id,posting_id,source,source_id,partition,first_run_id,observed_at,fields_json,completeness_json,listed,content_hash)
+      statement(db, `INSERT OR IGNORE INTO observations (id,posting_id,source,source_id,partition,first_run_id,observed_at,fields_json,completeness_json,listed,content_hash)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, record.source, record.sourceId ?? null, partition, runId, now, fields, JSON.stringify(record.completeness ?? {}), record.listed === false ? 0 : 1, contentHash);
-      const observation = db.prepare('SELECT id FROM observations WHERE posting_id=? AND source=? AND content_hash=?').get(id, record.source, contentHash);
-      const sighting = db.prepare(`INSERT OR IGNORE INTO observation_sightings (run_id,posting_id,observation_id,source,partition,seen_at) VALUES (?,?,?,?,?,?)`)
+      const observation = statement(db, 'SELECT id FROM observations WHERE posting_id=? AND source=? AND content_hash=?').get(id, record.source, contentHash);
+      const sighting = statement(db, `INSERT OR IGNORE INTO observation_sightings (run_id,posting_id,observation_id,source,partition,seen_at) VALUES (?,?,?,?,?,?)`)
         .run(runId, id, observation.id, record.source, partition, now);
       if (sighting.changes && context.latest) {
         let keys = context.latest.get(id);
         if (!keys) context.latest.set(id, keys = new Map());
         keys.set(`${record.source}\0${partition}`, { observationId: observation.id, seenAt: now, rowid: Number(sighting.lastInsertRowid) });
       }
-      const old = db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(id);
+      const old = statement(db, 'SELECT * FROM reviews WHERE posting_id=?').get(id);
       let result = classifyRole(record, { policy, profile, identity: {
         submitted: submittedDuplicate(db, record, { ...identity, index: submitted })
           ?? (application && (SUBMITTED_STATUSES.includes(application.status) || Boolean(application.applied_at))),
@@ -311,14 +312,14 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
       if ((!old && canOpen) || result.code === 'already_submitted' || (old && old.code !== 'identity_conflict' && (result.kind === 'reuse' || renew))) {
         const state = result.kind === 'review' ? 'due' : 'done';
         const decision = result.kind === 'review' ? null : result.kind === 'reuse' ? 'reused' : 'dropped';
-        db.prepare(`INSERT INTO reviews (posting_id,stage,state,decision,code,lane,flags_json,evidence_json,next_due,first_seen,updated_at)
+        statement(db, `INSERT INTO reviews (posting_id,stage,state,decision,code,lane,flags_json,evidence_json,next_due,first_seen,updated_at)
           VALUES (?,'fetch',?,?,?,?,?,?,?,?,?) ON CONFLICT(posting_id) DO UPDATE SET stage='fetch',state=excluded.state,
           decision=excluded.decision,code=excluded.code,lane=excluded.lane,flags_json=excluded.flags_json,next_due=excluded.next_due,
           evidence_json=CASE WHEN excluded.code='already_submitted' THEN excluded.evidence_json ELSE reviews.evidence_json END,
           lease_owner=NULL,lease_until=NULL,hold_owner=NULL,hold_since=NULL,updated_at=excluded.updated_at`)
           .run(id, state, decision, result.code, result.lane, JSON.stringify(result.flags), JSON.stringify(result.evidence), state === 'due' ? now : null, posting.first_seen, now);
         if (renew && authorization) {
-          db.prepare("INSERT INTO review_log (posting_id,at,stage,kind,payload_json) VALUES (?,?,'scan','outcome',?)")
+          statement(db, "INSERT INTO review_log (posting_id,at,stage,kind,payload_json) VALUES (?,?,'scan','outcome',?)")
             .run(id, now, JSON.stringify(relist ? { action: 'relisted', authorization: 'relist', previousCode: old.code }
               : { action: 'evidence_reopened', authorization: 'evidence_changed', previousCode: old.code, settledEvidenceHash: settledHash, evidenceHash: currentEvidence(), source: record.source }));
         }
@@ -328,7 +329,7 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
         // Settled before evidence hashes were stored: today's evidence is its baseline, never a reopen.
         storeSettledEvidence(db, id, currentEvidence());
       }
-      db.prepare('UPDATE postings SET last_seen=?,listed=?,updated_at=? WHERE id=?').run(now, record.listed === false ? 0 : 1, now, id);
+      statement(db, 'UPDATE postings SET last_seen=?,listed=?,updated_at=? WHERE id=?').run(now, record.listed === false ? 0 : 1, now, id);
     }
     db.exec('COMMIT');
     counts.elapsedMs = Math.round(performance.now() - startedAt);

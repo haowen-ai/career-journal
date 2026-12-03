@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { companyKey, titleSimilarity, titleContainment, titleTokens } from '../scan/dedupe.mjs';
 import { SUBMITTED_STATUSES } from './contract.mjs';
 import { autoReopenAllowed } from '../review/reopen-policy.mjs';
+import { statement } from '../storage/statements.mjs';
 
 const parseUrl = (value) => {
   try {
@@ -126,37 +127,37 @@ function effective(db, id) {
   while (id) {
     if (seen.has(id)) throw new Error('Posting merge cycle');
     seen.add(id);
-    const row = db.prepare('SELECT * FROM postings WHERE id = ?').get(id);
+    const row = statement(db, 'SELECT * FROM postings WHERE id = ?').get(id);
     if (!row || !row.merged_into) return row;
     id = row.merged_into;
   }
   return null;
 }
 const owned = (db, alias) => {
-  const hit = db.prepare('SELECT posting_id FROM posting_aliases WHERE alias = ?').get(alias);
+  const hit = statement(db, 'SELECT posting_id FROM posting_aliases WHERE alias = ?').get(alias);
   return hit ? effective(db, hit.posting_id) : null;
 };
 function newPosting(db, record, now) {
   const id = randomUUID();
-  db.prepare(`INSERT INTO postings (id, company, title, canonical_url, first_seen, last_seen, listed, created_at, updated_at)
+  statement(db, `INSERT INTO postings (id, company, title, canonical_url, first_seen, last_seen, listed, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, record.company ?? '', record.title ?? '', canonicalUrl(record.url), now, now, record.listed === false ? 0 : 1, now, now);
   return id;
 }
 function link(db, left, right, kind, reason, now) {
   if (left === right && kind !== 'conflict') return false;
-  const existing = db.prepare('SELECT 1 FROM posting_links WHERE left_id=? AND right_id=? AND kind=?');
+  const existing = statement(db, 'SELECT 1 FROM posting_links WHERE left_id=? AND right_id=? AND kind=?');
   if (existing.get(left, right, kind) || existing.get(right, left, kind)) return false;
-  return Boolean(db.prepare('INSERT OR IGNORE INTO posting_links (left_id,right_id,kind,reason,created_at) VALUES (?,?,?,?,?)').run(left, right, kind, reason, now).changes);
+  return Boolean(statement(db, 'INSERT OR IGNORE INTO posting_links (left_id,right_id,kind,reason,created_at) VALUES (?,?,?,?,?)').run(left, right, kind, reason, now).changes);
 }
 function reusedApplication(db, posting) {
-  const app = posting?.application_id ? db.prepare('SELECT * FROM applications WHERE id = ?').get(posting.application_id) : null;
+  const app = posting?.application_id ? statement(db, 'SELECT * FROM applications WHERE id = ?').get(posting.application_id) : null;
   if (!app) return null;
   if (SUBMITTED_STATUSES.includes(app.status) || app.applied_at) return 'already_submitted';
   if (app.status === 'withdrawn' && app.skip_owner === 'user') return 'user_declined';
   return null;
 }
 function markReview(db, id, { now, state, decision = null, code = null, holdOwner = null }) {
-  db.prepare(`INSERT INTO reviews (posting_id,stage,state,decision,code,hold_owner,hold_since,next_due,first_seen,updated_at)
+  statement(db, `INSERT INTO reviews (posting_id,stage,state,decision,code,hold_owner,hold_since,next_due,first_seen,updated_at)
     VALUES (?,'fetch',?,?,?,?,?,?,?,?) ON CONFLICT(posting_id) DO UPDATE SET state=excluded.state,decision=excluded.decision,
     code=excluded.code,hold_owner=excluded.hold_owner,hold_since=excluded.hold_since,next_due=excluded.next_due,
     lease_owner=NULL,lease_until=NULL,lease_generation=reviews.lease_generation+1,updated_at=excluded.updated_at`)
@@ -172,7 +173,7 @@ function matters(posting, classification = {}) {
 function conflict(db, from, to, now, classification) {
   link(db, from, to, 'conflict', 'contradictory authoritative aliases', now);
   const posting = effective(db, from);
-  const review = db.prepare('SELECT state,lane,decision FROM reviews WHERE posting_id=?').get(from);
+  const review = statement(db, 'SELECT state,lane,decision FROM reviews WHERE posting_id=?').get(from);
   const current = classification ?? review;
   if (review?.state === 'leased') {
     if (matters(posting, current)) markReview(db, from, { now, state: 'held', decision: 'unclear', code: 'browser_review', holdOwner: 'user' });
@@ -188,7 +189,7 @@ const canonicalId = (alias) => {
 };
 
 function authority(db, postingId) {
-  return db.prepare(`WITH RECURSIVE members(id) AS (SELECT ? UNION SELECT p.id FROM postings p JOIN members m ON p.merged_into=m.id)
+  return statement(db, `WITH RECURSIVE members(id) AS (SELECT ? UNION SELECT p.id FROM postings p JOIN members m ON p.merged_into=m.id)
     SELECT alias,kind FROM posting_aliases WHERE posting_id IN (SELECT id FROM members) AND kind IN ('req','company_req')`).all(postingId);
 }
 function contradicts(left, right) {
@@ -232,7 +233,7 @@ function differentAtsIds(left, right) {
 function decisiveApplication(db, ...ids) {
   const rank = (app) => SUBMITTED_STATUSES.includes(app.status) || app.applied_at ? 3
     : app.status === 'withdrawn' && app.skip_owner === 'user' ? 2 : app.status === 'prepared' ? 1 : 0;
-  return ids.filter(Boolean).map((id) => db.prepare('SELECT * FROM applications WHERE id=?').get(id))
+  return ids.filter(Boolean).map((id) => statement(db, 'SELECT * FROM applications WHERE id=?').get(id))
     .filter(Boolean).sort((a, b) => rank(b) - rank(a))[0];
 }
 
@@ -243,13 +244,13 @@ function resolveApplicationDuplicates(db, postings, now, identity) {
   for (const posting of postings) {
     // Keep every application's own posting, while exact aliases resolve to the
     // most decisive application rather than whichever row bootstrapped first.
-    if (posting.id !== canonical.id) db.prepare('UPDATE posting_aliases SET posting_id=? WHERE posting_id=?').run(canonical.id, posting.id);
+    if (posting.id !== canonical.id) statement(db, 'UPDATE posting_aliases SET posting_id=? WHERE posting_id=?').run(canonical.id, posting.id);
     if (code) markReview(db, posting.id, { now, state: 'done', decision: 'reused', code });
   }
   if (code) {
     const group = duplicateGroups(db, identity).find((item) => item.applicationIds.includes(winner.id));
     for (const id of group?.postingIds ?? []) {
-      if (db.prepare('SELECT code FROM reviews WHERE posting_id=?').get(id)?.code !== 'identity_conflict') {
+      if (statement(db, 'SELECT code FROM reviews WHERE posting_id=?').get(id)?.code !== 'identity_conflict') {
         markReview(db, id, { now, state: 'done', decision: 'reused', code });
       }
     }
@@ -260,7 +261,7 @@ function resolveApplicationDuplicates(db, postings, now, identity) {
 export function reconcileAliases(db, postingId, aliases, { now, fence, classification, companyAliases, jobIdFormats, candidates, linkSiblings = true } = {}) {
   const originalId = postingId;
   if (fence) {
-    const row = db.prepare('SELECT lease_owner,lease_generation FROM reviews WHERE posting_id=?').get(postingId);
+    const row = statement(db, 'SELECT lease_owner,lease_generation FROM reviews WHERE posting_id=?').get(postingId);
     if (row?.lease_owner !== fence.owner || row?.lease_generation !== fence.generation) {
       const error = new Error('Stale item lease'); error.name = 'StaleLeaseError'; error.scope = 'item'; throw error;
     }
@@ -283,39 +284,39 @@ export function reconcileAliases(db, postingId, aliases, { now, fence, classific
   if (targets.length) {
     const target = targets[0];
     if (currentPosting.application_id && target.application_id && currentPosting.application_id !== target.application_id) {
-      for (const a of aliases) if (!owned(db, a.alias)) db.prepare('INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
+      for (const a of aliases) if (!owned(db, a.alias)) statement(db, 'INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
       // `settled`: the duplicate rule closed this posting's review (and its lease) just now.
       const settled = Boolean(resolveApplicationDuplicates(db, [target, currentPosting], now, { companyAliases, jobIdFormats }));
       return { action: 'added', postingId, settled };
     }
     const app = decisiveApplication(db, target.application_id, currentPosting.application_id);
     if (app && app.id !== target.application_id) {
-      db.prepare('UPDATE postings SET application_id=?,updated_at=? WHERE id=?').run(app.id, now, target.id);
+      statement(db, 'UPDATE postings SET application_id=?,updated_at=? WHERE id=?').run(app.id, now, target.id);
       target.application_id = app.id;
     }
-    db.prepare('UPDATE postings SET merged_into=?,application_id=NULL,updated_at=? WHERE id=?').run(target.id, now, postingId);
-    const fromReview = db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(postingId);
+    statement(db, 'UPDATE postings SET merged_into=?,application_id=NULL,updated_at=? WHERE id=?').run(target.id, now, postingId);
+    const fromReview = statement(db, 'SELECT * FROM reviews WHERE posting_id=?').get(postingId);
     const code = reusedApplication(db, target);
     if (code) markReview(db, target.id, { now, state: 'done', decision: 'reused', code });
     else if (fromReview) {
-      const targetReview = db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(target.id);
+      const targetReview = statement(db, 'SELECT * FROM reviews WHERE posting_id=?').get(target.id);
       if (fromReview.decision === 'dropped') {
         // A drop carries nothing to review: it never overwrites the target or reopens it.
         if (!targetReview) markReview(db, target.id, { now, state: 'done', decision: 'dropped', code: fromReview.code });
       } else if (!targetReview || (targetReview.updated_at <= fromReview.updated_at
         // Decide once: a settled target review is never replaced by due work from another identity.
-        && autoReopenAllowed({ review: targetReview, application: target.application_id ? db.prepare('SELECT status FROM applications WHERE id=?').get(target.application_id) : null }))) {
+        && autoReopenAllowed({ review: targetReview, application: target.application_id ? statement(db, 'SELECT status FROM applications WHERE id=?').get(target.application_id) : null }))) {
         markReview(db, target.id, { now, state: 'due' });
-        db.prepare('UPDATE reviews SET stage=?,lane=?,flags_json=?,evidence_json=?,dep_hashes_json=? WHERE posting_id=?')
+        statement(db, 'UPDATE reviews SET stage=?,lane=?,flags_json=?,evidence_json=?,dep_hashes_json=? WHERE posting_id=?')
           .run(fromReview.stage, fromReview.lane, fromReview.flags_json, fromReview.evidence_json, fromReview.dep_hashes_json, target.id);
       }
-      db.prepare('UPDATE snapshots SET posting_id=? WHERE posting_id=?').run(target.id, postingId);
+      statement(db, 'UPDATE snapshots SET posting_id=? WHERE posting_id=?').run(target.id, postingId);
     }
     if (fromReview) markReview(db, postingId, { now, state: 'done', decision: 'reused', code: code ?? 'bound' });
-    for (const a of aliases) if (!owned(db, a.alias)) db.prepare('INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, target.id, a.kind, now);
+    for (const a of aliases) if (!owned(db, a.alias)) statement(db, 'INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, target.id, a.kind, now);
     return { action: 'bound', postingId: originalId, boundTo: target.id };
   }
-  for (const a of aliases) if (!owned(db, a.alias)) db.prepare('INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
+  for (const a of aliases) if (!owned(db, a.alias)) statement(db, 'INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
   if (linkSiblings && siblings.length) {
     candidates ??= postingCandidates(db, { companyAliases });
     const current = candidateOf(db, currentPosting, classification, { candidates, companyAliases });
@@ -333,7 +334,7 @@ function rememberCandidate(candidates, posting, companyAliases) {
 
 function candidateOf(db, posting, classification, { candidates, companyAliases }) {
   const cached = candidates.get(companyKey(posting.company, companyAliases))?.get(posting.id);
-  const review = classification ?? db.prepare('SELECT lane,decision FROM reviews WHERE posting_id=?').get(posting.id);
+  const review = classification ?? statement(db, 'SELECT lane,decision FROM reviews WHERE posting_id=?').get(posting.id);
   const candidate = { ...posting, eligible: matters(posting, review), unboundLinks: cached?.unboundLinks ?? 0 };
   if (cached) return Object.assign(cached, candidate);
   return candidate;
@@ -351,12 +352,12 @@ function maybeSame(db, left, right, { now, companyAliases, reason }) {
 export function postingCandidates(db, { companyAliases } = {}) {
   const candidates = new Map();
   const degrees = new Map();
-  for (const edge of db.prepare(`SELECT l.left_id,l.right_id,a.application_id left_app,b.application_id right_app
+  for (const edge of statement(db, `SELECT l.left_id,l.right_id,a.application_id left_app,b.application_id right_app
     FROM posting_links l JOIN postings a ON a.id=l.left_id JOIN postings b ON b.id=l.right_id WHERE l.kind='maybe_same'`).all()) {
     if (!edge.right_app) degrees.set(edge.left_id, (degrees.get(edge.left_id) ?? 0) + 1);
     if (!edge.left_app) degrees.set(edge.right_id, (degrees.get(edge.right_id) ?? 0) + 1);
   }
-  for (const posting of db.prepare(`SELECT p.*,r.lane,r.decision FROM postings p LEFT JOIN reviews r ON r.posting_id=p.id WHERE p.merged_into IS NULL`).all()) {
+  for (const posting of statement(db, `SELECT p.*,r.lane,r.decision FROM postings p LEFT JOIN reviews r ON r.posting_id=p.id WHERE p.merged_into IS NULL`).all()) {
     rememberCandidate(candidates, { ...posting, eligible: matters(posting, posting), unboundLinks: degrees.get(posting.id) ?? 0 }, companyAliases);
   }
   return candidates;
@@ -378,7 +379,7 @@ export function resolvePosting(db, record, { now, companyAliases, jobIdFormats, 
     created = separate;
     if (separate && !sibling) {
       conflict(db, postingId, hit.posting.id, now, classification);
-      for (const item of aliases) if (!owned(db, item.alias)) db.prepare('INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(item.alias, postingId, item.kind, now);
+      for (const item of aliases) if (!owned(db, item.alias)) statement(db, 'INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(item.alias, postingId, item.kind, now);
     } else reconcileAliases(db, postingId, aliases, { now, classification, companyAliases, jobIdFormats, candidates, linkSiblings: false });
   } else {
     postingId = newPosting(db, record, now); created = true;
@@ -443,9 +444,9 @@ const SUBMITTED_SQL = `status IN (${SUBMITTED_STATUSES.map(() => '?').join(',')}
 function storedCompanyReqs(db, postingId, identity = {}) {
   if (!postingId) return [];
   const members = `WITH RECURSIVE members(id) AS (SELECT ? UNION SELECT p.id FROM postings p JOIN members m ON p.merged_into=m.id)`;
-  const keys = db.prepare(`${members} SELECT alias FROM posting_aliases WHERE posting_id IN (SELECT id FROM members) AND kind='company_req'`).all(postingId).map((row) => row.alias);
-  const company = db.prepare('SELECT company FROM postings WHERE id=?').get(postingId)?.company;
-  for (const row of db.prepare(`${members} SELECT fields_json FROM snapshots WHERE posting_id IN (SELECT id FROM members) AND identity_ok=1`).all(postingId)) {
+  const keys = statement(db, `${members} SELECT alias FROM posting_aliases WHERE posting_id IN (SELECT id FROM members) AND kind='company_req'`).all(postingId).map((row) => row.alias);
+  const company = statement(db, 'SELECT company FROM postings WHERE id=?').get(postingId)?.company;
+  for (const row of statement(db, `${members} SELECT fields_json FROM snapshots WHERE posting_id IN (SELECT id FROM members) AND identity_ok=1`).all(postingId)) {
     let fields = {};
     try { fields = JSON.parse(row.fields_json || '{}') ?? {}; } catch { fields = {}; }
     const employerIds = Array.isArray(fields.employerIds) ? fields.employerIds : [];
@@ -456,8 +457,8 @@ function storedCompanyReqs(db, postingId, identity = {}) {
 }
 export function submittedApplicationIndex(db, { companyAliases, jobIdFormats } = {}) {
   const identities = new Map();
-  const apps = db.prepare(`SELECT * FROM applications WHERE ${SUBMITTED_SQL} ORDER BY created_at,id`).all(...SUBMITTED_STATUSES);
-  const postingsOf = db.prepare('SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL');
+  const apps = statement(db, `SELECT * FROM applications WHERE ${SUBMITTED_SQL} ORDER BY created_at,id`).all(...SUBMITTED_STATUSES);
+  const postingsOf = statement(db, 'SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL');
   for (const app of apps) {
     const keys = submissionKeys(applicationRecord(app), { companyAliases, jobIdFormats });
     // A submitted role's employer requisition id read at fetch time counts too, also
@@ -491,7 +492,7 @@ export function submittedDuplicate(db, record, { companyAliases, jobIdFormats, i
 const OPEN_LEAD_STATUSES = ['lead', 'prepared'];
 export function suspectIndex(db, { companyAliases } = {}) {
   const byCompany = new Map();
-  const rows = db.prepare(`SELECT id,company,role,status,applied_at FROM applications WHERE ${SUBMITTED_SQL} OR status IN (${OPEN_LEAD_STATUSES.map(() => '?').join(',')}) ORDER BY created_at,id`)
+  const rows = statement(db, `SELECT id,company,role,status,applied_at FROM applications WHERE ${SUBMITTED_SQL} OR status IN (${OPEN_LEAD_STATUSES.map(() => '?').join(',')}) ORDER BY created_at,id`)
     .all(...SUBMITTED_STATUSES, ...OPEN_LEAD_STATUSES);
   for (const row of rows) {
     const key = companyKey(row.company, companyAliases);
@@ -571,11 +572,11 @@ export const SUSPECTED_FLAG = 'suspected_duplicate:';
 export const suspectedFlags = (list) => list.map((item) => `${SUSPECTED_FLAG}${item.applicationId}`);
 
 export function bindApplication(db, applicationId, { now, companyAliases, jobIdFormats } = {}) {
-  const app = db.prepare('SELECT * FROM applications WHERE id=?').get(applicationId);
+  const app = statement(db, 'SELECT * FROM applications WHERE id=?').get(applicationId);
   if (!app) throw new Error('Application not found');
   const record = applicationRecord(app);
   const aliases = aliasesFor(record, { companyAliases, jobIdFormats });
-  const prior = db.prepare('SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL').get(applicationId);
+  const prior = statement(db, 'SELECT id FROM postings WHERE application_id=? AND merged_into IS NULL').get(applicationId);
   const explicit = app.external_id?.startsWith('posting:') ? effective(db, app.external_id.slice(8)) : null;
   const resolved = prior || explicit ? { postingId: prior?.id ?? explicit.id, created: false } : resolvePosting(db, record, { now, companyAliases, jobIdFormats, applicationId });
   let postingId = resolved.postingId;
@@ -584,11 +585,11 @@ export function bindApplication(db, applicationId, { now, companyAliases, jobIdF
   if (initial.application_id && initial.application_id !== applicationId) {
     postingId = newPosting(db, record, now); created = true;
   }
-  db.prepare('UPDATE postings SET application_id=?,updated_at=? WHERE id=?').run(applicationId, now, postingId);
+  statement(db, 'UPDATE postings SET application_id=?,updated_at=? WHERE id=?').run(applicationId, now, postingId);
   const duplicates = [...new Map(aliases.map((a) => owned(db, a.alias)).filter((posting) => posting && posting.id !== postingId && posting.application_id
     && !differentAtsIds(authority(db, posting.id), aliases) && !contradicts(authority(db, posting.id), aliases)).map((posting) => [posting.id, posting])).values()];
   if (duplicates.length) {
-    for (const a of aliases) if (!owned(db, a.alias)) db.prepare('INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
+    for (const a of aliases) if (!owned(db, a.alias)) statement(db, 'INSERT INTO posting_aliases (alias,posting_id,kind,created_at) VALUES (?,?,?,?)').run(a.alias, postingId, a.kind, now);
     resolveApplicationDuplicates(db, [...duplicates, effective(db, postingId)], now, { companyAliases, jobIdFormats });
     return { postingId, action: created ? 'created' : 'bound' };
   }
@@ -599,17 +600,17 @@ export function bindApplication(db, applicationId, { now, companyAliases, jobIdF
 }
 
 export function duplicateGroups(db, { since, companyAliases, jobIdFormats } = {}) {
-  const apps = db.prepare('SELECT * FROM applications').all();
+  const apps = statement(db, 'SELECT * FROM applications').all();
   const parents = new Map(apps.map((app) => [app.id, app.id]));
   const root = (id) => { while (parents.get(id) !== id) id = parents.get(id); return id; };
   const keys = new Map();
   const postings = new Map();
   for (const app of apps) {
-    const ids = db.prepare('SELECT id FROM postings WHERE application_id=?').all(app.id).map((p) => effective(db, p.id)?.id).filter(Boolean);
+    const ids = statement(db, 'SELECT id FROM postings WHERE application_id=?').all(app.id).map((p) => effective(db, p.id)?.id).filter(Boolean);
     if (app.external_id?.startsWith('posting:') && effective(db, app.external_id.slice(8))) ids.push(effective(db, app.external_id.slice(8)).id);
     postings.set(app.id, [...new Set(ids)]);
     const aliases = aliasesFor(applicationRecord(app), { companyAliases, jobIdFormats });
-    for (const id of ids) aliases.push(...db.prepare('SELECT alias,kind FROM posting_aliases WHERE posting_id=?').all(id));
+    for (const id of ids) aliases.push(...statement(db, 'SELECT alias,kind FROM posting_aliases WHERE posting_id=?').all(id));
     for (const item of aliases.filter((a) => ['req', 'company_req', 'url'].includes(a.kind))) {
       if (keys.has(item.alias)) parents.set(root(app.id), root(keys.get(item.alias)));
       else keys.set(item.alias, app.id);
@@ -633,14 +634,14 @@ export function duplicateGroups(db, { since, companyAliases, jobIdFormats } = {}
 // settled partner keeps its decision); otherwise both stay separate and the held one is judged on its own.
 export function resolveIdentityConflicts(db, { now, companyAliases, jobIdFormats } = {}) {
   const result = { bound: [], separated: [] };
-  for (const row of db.prepare("SELECT posting_id FROM reviews WHERE state='held' AND code='identity_conflict'").all()) {
+  for (const row of statement(db, "SELECT posting_id FROM reviews WHERE state='held' AND code='identity_conflict'").all()) {
     const id = row.posting_id;
-    const partners = db.prepare("SELECT CASE WHEN left_id=? THEN right_id ELSE left_id END other FROM posting_links WHERE kind='conflict' AND (left_id=? OR right_id=?)").all(id, id, id)
+    const partners = statement(db, "SELECT CASE WHEN left_id=? THEN right_id ELSE left_id END other FROM posting_links WHERE kind='conflict' AND (left_id=? OR right_id=?)").all(id, id, id)
       .map((link) => effective(db, link.other)).filter((posting) => posting && posting.id !== id);
     const own = authority(db, id).map((item) => canonicalId(item.alias));
     const same = partners.find((partner) => authority(db, partner.id).some((item) => own.includes(canonicalId(item.alias))));
     if (same) {
-      const aliases = db.prepare('SELECT alias,kind FROM posting_aliases WHERE posting_id=?').all(same.id);
+      const aliases = statement(db, 'SELECT alias,kind FROM posting_aliases WHERE posting_id=?').all(same.id);
       const outcome = reconcileAliases(db, id, aliases, { now, companyAliases, jobIdFormats, linkSiblings: false });
       if (outcome.action === 'bound') { result.bound.push({ postingId: id, boundTo: same.id }); continue; }
     }
