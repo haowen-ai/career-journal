@@ -380,6 +380,7 @@ export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPla
     taskMap.get(applicationId).push(publicTask(task));
   }
   const taskApplications = index.map((item) => ({ ...item, tasks: (taskMap.get(item.id) ?? []).sort(compareTasksByDue) }));
+  const byFit = dashboardModel.statusFlowByFit(index);
   const waiting = db.prepare(`WITH reviews AS (
     SELECT application_id, dashboard_review(id, note, observed_at, recorded_at) review FROM application_events
     WHERE event_type = 'deadline_review' AND application_id IN (
@@ -398,6 +399,8 @@ export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPla
     taskCardSummary: dashboardModel.taskCardSummary(taskApplications, { now, timeZone }),
     taskQueue: dashboardModel.taskQueue(taskApplications),
     toApplyQueue: dashboardModel.toApplyQueue(orderedWaiting, { now, timeZone }),
-    statusFlow: dashboardModel.statusFlow(index),
+    statusFlow: byFit.all,
+    statusFlowByFit: byFit,
+    fitOutcomes: dashboardModel.fitOutcomes(index, { now }),
   };
 }

@@ -25,13 +25,15 @@ import { userDecided } from '../review/ownership.mjs';
 import { redecideReviews } from '../review/redecide.mjs';
 import { releaseHolds } from '../review/release-holds.mjs';
 import { reclassifyReviews } from '../review/reclassify.mjs';
+import { fitBackfill } from '../review/fit-backfill.mjs';
 import { rejudgeReviews, settleBacklog, holdReview, scanReviewable } from '../review/backlog.mjs';
 import { loadScanProfile } from '../scan/profile-input.mjs';
 import { profileOption, scanPolicy } from './scan.mjs';
 
-const usage = ['Usage: career-journal review run|redecide|reclassify|release-holds|rejudge|settle-backlog|hold|bootstrap|list|report|receipt|attach|add|annotate|unhide|resolve|ledger|audit|daily-finalize|eval',
+const usage = ['Usage: career-journal review run|redecide|reclassify|release-holds|rejudge|fit-backfill|settle-backlog|hold|bootstrap|list|report|receipt|attach|add|annotate|unhide|resolve|ledger|audit|daily-finalize|eval',
   '  review run [--budget <n>] [--max-fetches <n>] [--deadline-min <m>] [--deadline-at <time>] [--concurrency <n>]   limits optional; omitted or 0 = unbounded',
   '  review rejudge (--code <a,b> [--company <name>] [--since <date>] [--reclassified [--flag <name>]] [--exempt-term] | --leads | --posting <id,...>) [--apply]   dry run unless --apply; --reclassified keeps only scan drops that today\'s scan rules would review; --exempt-term (with --code outside_area) keeps only location-exempt brands\' rejections with a US office and no stated term',
+  '  review fit-backfill [--apply] [--limit <n>] [--concurrency <n>]   every submitted application without a fit level gets one from the nightly judge (snapshot, live page, or title only); dry run unless --apply; exit 2 while any stays unrated',
   '  review settle-backlog [--apply] [--profile <path>]   dry run unless --apply',
   '  review hold --posting <id> --code <code> --reason <text>',
   '  review list [--held] [--json]',
@@ -126,6 +128,19 @@ export async function reviewCommand(parsed, io, runtime = {}) {
         if (isBusy(context.db, now)) throw new Error('A review run is active');
         emit(await redecideReviews(context.db, { inputs, judges, held: true, done: options.done === true, now, postingIds }));
         return 0;
+      }
+      case 'fit-backfill': {
+        const apply = options.apply === true;
+        const limit = options.limit === undefined ? Infinity : numberOption(options.limit, '--limit');
+        const inputs = await loadReviewInputs(context.root);
+        const adapter = (runtime.review?.judges ?? createJudgeAdapters(inputs.policy)).primary;
+        if (apply) await adapter.ready;
+        const fetcher = runtime.review?.fetcher ?? politeFetcher(inputs.policy.fetcher?.argv
+          ? commandFetcher(inputs.policy.fetcher) : builtinFetcher({ fetchImpl: runtime.fetch ?? globalThis.fetch, timeoutMs: inputs.policy.fetcher?.timeoutMs ?? 30000 }));
+        const concurrency = numberOption(options.concurrency ?? 4, '--concurrency');
+        const report = await fitBackfill({ db: context.db, inputs, adapter, fetcher, apply, now, limit, concurrency });
+        emit(report);
+        return report.remaining ? 2 : 0;
       }
       case 'reclassify': {
         const dryRun = options['dry-run'] === true;

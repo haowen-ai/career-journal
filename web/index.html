@@ -83,10 +83,29 @@
           </div>
         </div>
         <div class="status-tree-card">
+          <div class="flow-fit" id="flow-fit" data-testid="flow-fit" hidden>
+            <span class="control-label" id="flow-fit-label" data-i18n="flowFitLabel">Fit</span>
+            <div class="fit-chips" role="group" aria-labelledby="flow-fit-label">
+              <button data-testid="flow-fit-all" data-flow-fit="all" type="button" aria-pressed="true"><span data-i18n="fitAll">All</span><b data-flow-fit-count="all">0</b></button>
+              <button data-testid="flow-fit-high" data-flow-fit="high" type="button" aria-pressed="false"><span data-i18n="fitHigh">High</span><b data-flow-fit-count="high">0</b></button>
+              <button data-testid="flow-fit-medium" data-flow-fit="medium" type="button" aria-pressed="false"><span data-i18n="fitMedium">Medium</span><b data-flow-fit-count="medium">0</b></button>
+              <button data-testid="flow-fit-low" data-flow-fit="low" type="button" aria-pressed="false"><span data-i18n="fitLow">Low</span><b data-flow-fit-count="low">0</b></button>
+              <button data-testid="flow-fit-none" data-flow-fit="none" type="button" aria-pressed="false"><span data-i18n="fitNone">Unrated</span><b data-flow-fit-count="none">0</b></button>
+            </div>
+          </div>
           <div class="status-tree-canvas" id="status-tree" data-testid="status-tree"></div>
           <p class="status-tree-empty" id="status-tree-empty" data-testid="status-tree-empty" data-i18n="flowEmpty" hidden>No submitted applications yet</p>
           <button class="flow-excluded" type="button" id="flow-excluded" data-testid="flow-excluded" hidden></button>
           <div class="status-tree-tip" id="status-tree-tip" data-testid="status-tree-tip" aria-hidden="true" hidden></div>
+          <details class="flow-compare" id="flow-compare" data-testid="flow-compare" open hidden>
+            <summary data-i18n="flowCompareTitle">Which fit level works better</summary>
+            <p class="flow-compare-lead" id="flow-compare-lead" data-testid="flow-compare-lead"></p>
+            <table class="flow-compare-table" data-testid="flow-compare-table">
+              <thead><tr><th scope="col" data-i18n="fitFilterLabel">Fit</th><th scope="col" data-i18n="flowCompareSubmitted">Comparable</th><th scope="col" data-i18n="flowCompareProgress">Assessment or interview</th><th scope="col" data-i18n="flowCompareInterview">Interview</th><th scope="col" data-i18n="flowCompareRejected">Rejected</th><th scope="col" data-i18n="flowCompareNoReply">No reply</th><th scope="col" data-i18n="flowCompareRecent">Too recent</th></tr></thead>
+              <tbody id="flow-compare-body"></tbody>
+            </table>
+            <p class="flow-compare-note" id="flow-compare-note"></p>
+          </details>
         </div>
       </section>
 

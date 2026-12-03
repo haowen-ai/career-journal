@@ -337,6 +337,43 @@ export function statusFlow(applications) {
     edges: STATUS_FLOW_EDGES.map(([from, to]) => ({ from, to, count: edgeCounts.get(`${from}>${to}`) })) };
 }
 
+// User 2026-12-03: the flow per fit level. `all` is the unfiltered flow; the
+// levels split the same population, so they add up to `all` node by node.
+export const FLOW_FIT_LEVELS = Object.freeze(['high', 'medium', 'low', 'none']);
+export function statusFlowByFit(applications) {
+  const list = applications ?? [];
+  return { all: statusFlow(list), ...Object.fromEntries(FLOW_FIT_LEVELS.map((level) =>
+    [level, statusFlow(list.filter((application) => fitLevel(application?.fit) === level))])) };
+}
+
+// User 2026-12-03 「我如何能知道，高中低哪个效果更好」: outcomes per fit level, counted only over applications
+// submitted at least `matureDays` ago (a fresh application has not had time to get an answer, and fit judging started
+// later than the first applications, so raw shares would favour older levels). `progressed` = reached an assessment
+// or an interview. Many assessments are sent to every applicant, so `best` ranks by interview rate: the level with
+// the highest interview rate among levels with at least `minSample` comparable applications; null when none has one.
+export function fitOutcomes(applications, { now = Date.now(), matureDays = 21, minSample = 20 } = {}) {
+  const cutoff = (typeof now === 'number' ? now : Date.parse(now)) - matureDays * 86_400_000;
+  const rows = FLOW_FIT_LEVELS.map((level) => ({ level, submitted: 0, progressed: 0, interview: 0, rejected: 0, noReply: 0, recent: 0 }));
+  const byLevel = new Map(rows.map((row) => [row.level, row]));
+  for (const application of applications ?? []) {
+    const nodes = statusFlowNodes(application);
+    if (!nodes.length) continue;
+    const row = byLevel.get(fitLevel(application.fit));
+    // An application with no usable submission date cannot be shown to be old enough, so it is not comparable.
+    const applied = Date.parse(application.appliedAt ?? '');
+    if (!Number.isFinite(applied) || applied > cutoff) { row.recent += 1; continue; }
+    row.submitted += 1;
+    if (nodes.includes('assessment') || nodes.includes('interview')) row.progressed += 1;
+    if (nodes.includes('interview')) row.interview += 1;
+    if (['rejected', 'assessmentRejected', 'interviewRejected'].includes(nodes.at(-1))) row.rejected += 1;
+    if (nodes.at(-1) === 'noReply') row.noReply += 1;
+  }
+  const rate = (row) => (row.submitted ? row.interview / row.submitted : 0);
+  const eligible = rows.filter((row) => row.submitted >= minSample && row.interview > 0);
+  const top = eligible.sort((left, right) => rate(right) - rate(left))[0] ?? null;
+  return { matureDays, minSample, rows, best: top?.level ?? null };
+}
+
 // "78%", "7.5%": one decimal below 10%; empty when there is nothing to divide by.
 export function flowPercent(count, total) {
   if (!total) return '';
@@ -356,7 +393,7 @@ function matchesFilter(application, group) {
   return applicationGroup(application) === group;
 }
 
-// In the Preparing and Queue views, `fit` keeps one fit level and `sort` picks
+// In the Preparing and Queue views and on a flow node, `fit` keeps one fit level and `sort` picks
 // the order. Without `sort`, the Queue view keeps the `queue list` order.
 export function filterApplications(applications, { group = 'all', query = '', sort = null, fit = 'all', now = Date.now() } = {}) {
   const normalized = String(query).trim().toLocaleLowerCase('en');
@@ -367,6 +404,8 @@ export function filterApplications(applications, { group = 'all', query = '', so
       .filter(Boolean).join(' ').toLocaleLowerCase('en');
     return matchesGroup && (!normalized || haystack.includes(normalized));
   });
+  // A flow node keeps the flow's fit level (2026-12-03); its order is unchanged.
+  if (String(group).startsWith('flow-')) return visible.filter((application) => matchesFit(application, fit));
   if (!hasRoleControls(group)) return visible;
   const fitted = visible.filter((application) => matchesFit(application, fit));
   if (sort) return sortRoles(fitted, sort, { now });

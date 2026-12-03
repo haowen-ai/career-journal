@@ -4,6 +4,7 @@ import {
   applicationStats,
   compareEventsNewestFirst,
   FIT_FILTERS,
+  fitLabel,
   flowPercent,
   hasRoleControls,
   latestEvent,
@@ -68,6 +69,12 @@ const copy = {
     flowTitle: 'Where applications went',
     flowBody: 'Every submitted application, withdrawn ones left out. Arrows show the share of the step they leave; each outcome also shows its share of all submitted.',
     flowEmpty: 'No submitted applications yet', flowAria: 'Application status flow', flowFilterClear: 'Show all',
+    flowFitLabel: 'Fit', flowCompareTitle: 'Which fit level works better', flowCompareSubmitted: 'Comparable', flowCompareProgress: 'Assessment or interview',
+    flowCompareInterview: 'Interview', flowCompareRejected: 'Rejected', flowCompareNoReply: 'No reply', flowCompareRecent: 'Too recent',
+    flowCompareBest: (level, rate, count) => `${level} leads on interviews so far: ${rate} reached an interview (${count}). Few interviews means this can still change.`,
+    flowCompareNoBest: (min) => `No level with ${min} or more comparable applications has an interview yet, so there is no winner yet.`,
+    flowCompareBestTag: 'Best', flowCompareSmallTag: 'Small sample',
+    flowCompareNote: (days, min) => `Only applications submitted at least ${days} days ago are compared; newer ones have not had time to get an answer (Too recent). Levels are ranked by interview rate: many assessments are sent to every applicant. A level with fewer than ${min} comparable applications is not ranked.`,
     flowShort: { submitted: 'Submitted', assessment: 'Assessment', interview: 'Interview', noReply: 'No reply', rejected: 'Rejected',
       assessmentTodo: 'To do', assessmentWaiting: 'Waiting', assessmentRejected: 'Rejected', offer: 'Offer',
       interviewScheduled: 'Scheduled', interviewAwaitingSchedule: 'Awaiting schedule', interviewAwaitingResult: 'Awaiting result',
@@ -80,7 +87,7 @@ const copy = {
     flowTotal: (percent) => `total ${percent}`,
     flowEdgeTip: (from, to, count, parent, percent) => `${from} → ${to}: ${count} of ${parent} (${percent})`,
     flowNodeTip: (name, count, percent) => (percent ? `${name}: ${count} · ${percent} of all submitted` : `${name}: ${count}`),
-    flowNodeLabel: (tip) => `${tip}. Show these applications`, flowFilterActive: (name) => `Status flow: ${name}`,
+    flowNodeLabel: (tip) => `${tip}. Show these applications`, flowFilterActive: (name, fit) => `Status flow: ${name}${fit ? ` · ${fit}` : ''}`,
     flowAiPlatforms: (count) => `AI platforms: ${count} ${count === 1 ? 'application' : 'applications'}, not counted`,
   },
   'zh-CN': {
@@ -120,6 +127,12 @@ const copy = {
     toApplyEmptyTitle: '暂无等待投递的岗位', toApplyEmptyBody: '尚未投递、也没有跳过的线索会显示在这里，截止时间最近的排在前面。',
     flowTitle: '申请去向', flowBody: '所有已投递的申请（不含撤回）。箭头上是占出发那一步的比例，每个结果另附占全部已投的比例。',
     flowEmpty: '还没有已投递的申请', flowAria: '申请状态流向图', flowFilterClear: '查看全部',
+    flowFitLabel: '匹配度', flowCompareTitle: '哪种匹配度效果更好', flowCompareSubmitted: '可比申请', flowCompareProgress: '测评或面试',
+    flowCompareInterview: '面试', flowCompareRejected: '被拒', flowCompareNoReply: '无回复', flowCompareRecent: '太新未计',
+    flowCompareBest: (level, rate, count) => `目前${level}进面试的比例最高：${rate}（${count} 次）。面试次数少，结论还可能变。`,
+    flowCompareNoBest: (min) => `可比申请满 ${min} 条的档里还没有人进到面试，暂时分不出高下。`,
+    flowCompareBestTag: '最好', flowCompareSmallTag: '样本少',
+    flowCompareNote: (days, min) => `只比较投递满 ${days} 天的申请，更新的还没到回复期（太新未计）。按面试率排名：很多测评是投了就自动发的。可比申请少于 ${min} 条的档不参与排名。`,
     flowShort: { submitted: '已投递', assessment: '测评', interview: '面试', noReply: '无回复', rejected: '被拒',
       assessmentTodo: '待完成', assessmentWaiting: '等待结果', assessmentRejected: '测评后被拒', offer: 'Offer',
       interviewScheduled: '已约时间', interviewAwaitingSchedule: '等待约时间', interviewAwaitingResult: '等待面试结果',
@@ -131,7 +144,7 @@ const copy = {
     flowTotal: (percent) => `占总数 ${percent}`,
     flowEdgeTip: (from, to, count, parent, percent) => `${from} → ${to}：${parent} 个中 ${count} 个（${percent}）`,
     flowNodeTip: (name, count, percent) => (percent ? `${name}：${count} 个，占全部已投 ${percent}` : `${name}：${count} 个`),
-    flowNodeLabel: (tip) => `${tip}。查看这些申请`, flowFilterActive: (name) => `状态流向：${name}`,
+    flowNodeLabel: (tip) => `${tip}。查看这些申请`, flowFilterActive: (name, fit) => `状态流向：${name}${fit ? ` · ${fit}` : ''}`,
     flowAiPlatforms: (count) => `AI 人才平台：${count} 个申请，未计入`,
   },
 };
@@ -150,6 +163,7 @@ const state = {
   summary: null, page: 1, requestedPage: 1, pageSize: 50, total: 0, fitCounts: {}, loading: false, failed: false,
   applications: [], group: 'all', locale: initialLocale(), timezone: 'UTC', generatedAt: null,
   sort: savedChoice('career-journal-role-sort', ROLE_SORTS, 'deadline'), fit: savedChoice('career-journal-role-fit', FIT_FILTERS, 'all'),
+  flowFit: savedChoice('career-journal-flow-fit', FIT_FILTERS, 'all'),
 };
 const elements = {
   previous: document.querySelector('#previous-page'), next: document.querySelector('#next-page'), pageLabel: document.querySelector('#page-label'),
@@ -168,6 +182,7 @@ const elements = {
   tasksHint: document.querySelector('#stat-tasks-hint'),
   statusTree: document.querySelector('#status-tree'), statusTreeEmpty: document.querySelector('#status-tree-empty'),
   statusTreeTip: document.querySelector('#status-tree-tip'),
+  flowFit: document.querySelector('#flow-fit'), flowCompare: document.querySelector('#flow-compare'), flowCompareBody: document.querySelector('#flow-compare-body'), flowCompareLead: document.querySelector('#flow-compare-lead'), flowCompareNote: document.querySelector('#flow-compare-note'),
   flowExcluded: document.querySelector('#flow-excluded'), flowFilter: document.querySelector('#flow-filter'), flowFilterLabel: document.querySelector('#flow-filter-label'),
 };
 
@@ -626,8 +641,46 @@ function flowNodeAttributes(node, tip, selected) {
   return `tabindex="0" role="button" data-flow-node="${node}" aria-label="${escapeXml(t('flowNodeLabel')(tip))}" data-tip="${escapeXml(tip)}"${node === selected ? ' aria-current="true"' : ''}`;
 }
 
+// User 2026-12-03: fit is an optional dimension of the flow. The chips show only when some submitted application
+// has a fit level; All draws the unfiltered flow, a level draws the same chart for that level only.
+function flowFitActive() {
+  const byFit = state.summary?.statusFlowByFit;
+  return Boolean(byFit) && ['high', 'medium', 'low'].some((level) => byFit[level]?.total > 0);
+}
+
+function currentFlowFit() {
+  return flowFitActive() ? state.flowFit : 'all';
+}
+
+function renderFlowFit() {
+  const byFit = state.summary?.statusFlowByFit;
+  const active = flowFitActive();
+  elements.flowFit.hidden = !active;
+  elements.flowCompare.hidden = !active;
+  if (!active) { elements.flowCompareBody.replaceChildren(); return; }
+  for (const level of FIT_FILTERS) document.querySelector(`[data-flow-fit-count="${level}"]`).textContent = byFit[level]?.total ?? 0;
+  document.querySelectorAll('[data-flow-fit]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.flowFit === state.flowFit)));
+  // Unrated is a defect signal (every submitted application gets a fit): the chip shows only while some exist.
+  document.querySelector('[data-flow-fit="none"]').hidden = !(byFit.none?.total > 0);
+  const outcomes = state.summary.fitOutcomes;
+  if (!outcomes) { elements.flowCompare.hidden = true; return; }
+  const rate = (count, row) => (row.submitted ? flowPercent(count, row.submitted) : '—');
+  const best = outcomes.rows.find((row) => row.level === outcomes.best);
+  elements.flowCompareLead.textContent = best ? t('flowCompareBest')(fitLabel(best.level, state.locale), rate(best.interview, best), best.interview) : t('flowCompareNoBest')(outcomes.minSample);
+  elements.flowCompareNote.textContent = t('flowCompareNote')(outcomes.matureDays, outcomes.minSample);
+  elements.flowCompareBody.innerHTML = outcomes.rows.filter((row) => row.level !== 'none' || row.submitted || row.recent).map((row) => {
+    const cell = (count) => `<td><b>${escapeXml(rate(count, row))}</b> <span>${count}</span></td>`;
+    const tag = row.level === outcomes.best ? `<em class="flow-compare-tag is-best">${escapeXml(t('flowCompareBestTag'))}</em>`
+      : row.submitted && row.submitted < outcomes.minSample ? `<em class="flow-compare-tag">${escapeXml(t('flowCompareSmallTag'))}</em>` : '';
+    const classes = ['flow-compare-row', row.level === outcomes.best ? 'is-best' : '', row.level === currentFlowFit() ? 'is-selected' : ''].filter(Boolean).join(' ');
+    return `<tr class="${classes}"><th scope="row">${escapeXml(fitLabel(row.level, state.locale))}${tag}</th><td><b>${row.submitted}</b></td>`
+      + `${cell(row.progressed)}${cell(row.interview)}${cell(row.rejected)}${cell(row.noReply)}<td>${row.recent}</td></tr>`;
+  }).join('');
+}
+
 function renderStatusTree() {
-  const flow = state.summary?.statusFlow ?? statusFlow([]);
+  renderFlowFit();
+  const flow = state.summary?.statusFlowByFit?.[currentFlowFit()] ?? state.summary?.statusFlow ?? statusFlow([]);
   const empty = !flow.total;
   elements.statusTreeEmpty.hidden = !empty;
   elements.statusTree.hidden = empty;
@@ -731,7 +784,8 @@ function render() {
   renderStatusTree();
   const flowNode = state.group.startsWith('flow-') ? state.group.slice(5) : null;
   elements.flowFilter.hidden = !flowNode;
-  elements.flowFilterLabel.textContent = flowNode ? t('flowFilterActive')(t('flowNames')[flowNode] ?? flowNode) : '';
+  const flowFit = flowNode && currentFlowFit() !== 'all' ? fitLabel(currentFlowFit(), state.locale) : '';
+  elements.flowFilterLabel.textContent = flowNode ? t('flowFilterActive')(t('flowNames')[flowNode] ?? flowNode, flowFit) : '';
   renderToApply();
   renderTasks();
   const roleView = hasRoleControls(state.group);
@@ -801,7 +855,9 @@ let searchTimer;
 function load(page = state.page) {
   state.requestedPage = page;
   window.clearTimeout(searchTimer);
-  return requestDashboard({ group: state.group, query: elements.search.value, sort: state.sort, fit: state.fit, page, pageSize: state.pageSize });
+  // Each view keeps its own fit: a flow node the flow's level, Preparing/Queue the role chips, the rest none.
+  const fit = state.group.startsWith('flow-') ? currentFlowFit() : hasRoleControls(state.group) ? state.fit : 'all';
+  return requestDashboard({ group: state.group, query: elements.search.value, sort: state.sort, fit, page, pageSize: state.pageSize });
 }
 elements.previous.addEventListener('click', () => load(state.page - 1));
 elements.next.addEventListener('click', () => load(state.page + 1));
@@ -828,6 +884,14 @@ document.querySelectorAll('[data-fit]').forEach((button) => button.addEventListe
   saveChoice('career-journal-role-fit', state.fit);
   load(1);
 }));
+document.querySelectorAll('[data-flow-fit]').forEach((button) => button.addEventListener('click', () => {
+  state.flowFit = button.dataset.flowFit;
+  saveChoice('career-journal-flow-fit', state.flowFit);
+  if (state.group.startsWith('flow-')) load(1);
+  else renderStatusTree();
+}));
+try { elements.flowCompare.open = window.localStorage.getItem('career-journal-flow-compare') !== 'closed'; } catch { /* storage unavailable */ }
+elements.flowCompare.addEventListener('toggle', () => saveChoice('career-journal-flow-compare', elements.flowCompare.open ? 'open' : 'closed'));
 function scrollBehavior() {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; } catch { return 'smooth'; }
 }

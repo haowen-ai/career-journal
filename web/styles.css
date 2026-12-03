@@ -366,6 +366,24 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 27px
 .status-tree-section { padding-top: 40px; }
 .status-tree-section .list-heading { margin-bottom: 14px; }
 .status-tree-card { position: relative; padding: 14px 12px 10px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); box-shadow: 0 3px 10px #193d3903; }
+.fit-chips button[hidden] { display: none; }
+.flow-fit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 2px 6px 8px; }
+.flow-compare { margin: 6px 6px 2px; border-top: 1px solid var(--line); padding-top: 10px; }
+.flow-compare summary { cursor: pointer; color: #1c695b; font-size: 12px; font-weight: 700; }
+.flow-compare summary:focus-visible { outline: 3px solid #168a7830; outline-offset: 2px; border-radius: 6px; }
+.flow-compare-table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.flow-compare-table th, .flow-compare-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.flow-compare-table th:first-child { text-align: left; }
+.flow-compare-table thead th { color: #637b84; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.flow-compare-table td span { color: #637b84; font-size: 11px; }
+.flow-compare-row.is-selected th, .flow-compare-row.is-selected td { background: #e0efe8; color: #1c695b; }
+.flow-compare-row.is-selected td span { color: #1c695b; }
+.flow-compare-lead { margin: 8px 0 0; color: var(--ink); font-size: 13px; font-weight: 600; }
+.flow-compare-row.is-best th { color: #1c695b; }
+.flow-compare-tag { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; color: #637b84; font-size: 10px; font-style: normal; font-weight: 600; }
+.flow-compare-tag.is-best { border-color: #cbded5; color: #1c695b; background: #e0efe8; }
+.flow-compare-note { margin: 8px 0 2px; color: #637b84; font-size: 11px; }
+@media (max-width: 640px) { .flow-compare { overflow-x: auto; } }
 .status-tree-canvas { overflow-x: auto; }
 .status-tree-canvas[hidden], .status-tree-empty[hidden], .status-tree-tip[hidden], .flow-filter[hidden] { display: none; }
 /* Below 700px the diagram scrolls inside its card instead of shrinking the text. */
