@@ -49,34 +49,9 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 
 ## How it works: what the AI does, where you step in
 
-```mermaid
-flowchart TD
-  subgraph night["Every night, unattended (AI)"]
-    S["Scan official job boards<br/>with your criteria"] --> F["Read each posting<br/>from its official page"]
-    F --> J["AI judge checks the posting<br/>against your rules and facts"]
-    J --> D{"Decision"}
-    M["Read-only mail check"] --> E["Record replies:<br/>assessment, interview, rejection"]
-  end
-  D -->|"not eligible"| X["Skipped, reason kept"]
-  D -->|"eligible"| Q["Queue, with fit<br/>high / medium / low"]
-  D -->|"unclear"| H["Question held for you"]
-  H --> U1(["You: apply or skip, with a reason"])
-  U1 --> Q
-  Q --> U2(["You: pick a batch"])
-  U2 --> A["AI agents fill the forms<br/>in your own browser"]
-  A --> U3(["You: sign in, codes, CAPTCHA,<br/>review and submit"])
-  U3 --> T["Application recorded"]
-  E --> T
-  T --> B["Dashboard: status flow,<br/>filter and compare by fit"]
-  B --> U4(["You: see which fit level gets interviews,<br/>change a rule"])
-  U1 -. "your answer becomes a rule" .-> R[("Your profile and rules,<br/>on your computer only")]
-  U4 -.-> R
-  R -.-> J
-  classDef human fill:#fff4d6,stroke:#b7791f,color:#3d2c00
-  class U1,U2,U3,U4 human
-```
+![How it works: nightly AI steps, your steps, and how only lasting preferences become rules](docs/assets/how-it-works.en.svg)
 
-The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Rounded yellow boxes are the human steps; everything else runs without you. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Your answers, and what the dashboard shows about which fit level actually leads to interviews, go back into your rules, so the next night judges the way you would.
+The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Purple rounded boxes are your steps, green boxes run without you, and gray boxes are records. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Eligibility (can you apply?) and fit (how well it matches) are separate checks. Only reasons that reflect a lasting preference become rules; one-off reasons stay in the history. The dashboard shows which fit level leads to interviews, but you decide whether a pattern is real before you change a rule, so the next night judges the way you would.
 
 ## Built for Agent workflows
 
