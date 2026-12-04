@@ -680,3 +680,29 @@ export function suggestedNextAction(application, locale = 'en') {
   const status = String(application?.status ?? 'unknown').toLowerCase();
   return nextActions[language][status] ?? nextActions[language].unknown;
 }
+
+// "Needs your decision": one pending proposal as the dashboard card shows it. Missing parts read as unknown
+// rather than failing, so an older or newer backend still renders. `targeted` is the roles the proposal is
+// expected to affect; `broad` is everything today's re-check would re-judge. The user picks one when accepting.
+export const DECISION_SCOPE_KEYS = Object.freeze(['company', 'location_key', 'reason_code', 'hold_code', 'function_value']);
+export function decisionCard(proposal) {
+  const preview = proposal?.preview ?? {};
+  const counts = preview.counts ?? {};
+  const set = (value, fallback) => (value && typeof value === 'object'
+    ? { count: Number(value.count ?? value.wouldChange ?? 0), judgeCalls: Number(value.estimatedJudgeCalls ?? 0) }
+    : fallback);
+  const targeted = set(counts.targeted, { count: Number(counts.wouldChange ?? 0), judgeCalls: Number(counts.estimatedJudgeCalls ?? 0) });
+  const broad = set(counts.broad, null);
+  const examples = Array.isArray(proposal?.examples) ? proposal.examples.length
+    : Number.isFinite(Number(proposal?.examples)) ? Number(proposal.examples)
+      : Array.isArray(proposal?.answerIds) ? proposal.answerIds.length : 0;
+  const scope = proposal?.scope && typeof proposal.scope === 'object'
+    ? DECISION_SCOPE_KEYS.filter((key) => proposal.scope[key] != null && proposal.scope[key] !== '').map((key) => [key, String(proposal.scope[key])])
+    : [];
+  const payload = proposal?.payload ?? {};
+  const change = typeof proposal?.change === 'string' ? proposal.change
+    : payload.statement ?? payload.ruleText ?? (Array.isArray(payload.excludedCompanies) ? payload.excludedCompanies.join(', ') : '');
+  return { id: String(proposal?.id ?? ''), kind: proposal?.kind ?? 'other', examples, scope, change: String(change ?? ''),
+    exact: preview.exact === true, previewHash: preview.previewHash ?? proposal?.previewHash ?? null, targeted, broad,
+    settledReopened: Number(counts.settledReopened ?? counts.targeted?.settledReopened ?? 0) };
+}

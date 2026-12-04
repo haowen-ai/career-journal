@@ -43,7 +43,7 @@ async function appHarness() {
   const source = (await readFile(new URL('../../web/app.js', import.meta.url), 'utf8'))
     .replace(/import \{ createDashboardLoader \}[^\n]+\n/, '')
     .replace(/import \{([^}]+)\} from '\.\/dashboard-model\.js';/, 'const {$1} = model;');
-  vm.runInNewContext(`${source}\nwindow.inspect = () => state; window.updateTask = updateTaskStatus; window.render = render; window.renderMaterials = renderMaterials;`, {
+  vm.runInNewContext(`${source}\nwindow.inspect = () => state; window.updateTask = updateTaskStatus; window.render = render; window.renderMaterials = renderMaterials; window.load = load;`, {
     window, document, fetch, model, createDashboardLoader, navigator: { language: 'en' },
     localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
     URLSearchParams, Intl, Date, console,
@@ -181,4 +181,80 @@ test('the fit comparison says when there is not enough evidence and tags mostly 
   assert.match(node('#flow-compare-lead').textContent, /证据还不够/);
   const reliable = model.fitOutcomes([...many('hi', 'high', 4, 'interview'), ...many('hr', 'high', 16, 'rejected'), ...many('mr', 'medium', 20, 'rejected')], { now });
   assert.equal(reliable.bestReliable, true);
+});
+
+test('"Needs your decision" is hidden when empty; accept posts the shown hash only after a confirm with an explicit re-check choice', async () => {
+  const { requests, node, settle, window } = await appHarness();
+  const base = { timezone: 'UTC', total: 0, stats: model.applicationStats([]), groups: { all: 0 },
+    taskCardSummary: model.taskCardSummary([]), taskQueue: { open: [], done: [] }, toApplyQueue: model.toApplyQueue([]) };
+  const page = { applications: [], page: 1, pageSize: 50, total: 0, fitCounts: model.fitCounts([]) };
+  const respond = async (start, summary) => {
+    requests[start].resolve({ ok: true, json: async () => summary });
+    requests[start + 1].resolve({ ok: true, json: async () => page });
+    await settle();
+  };
+  await respond(0, { ...base, decisions: [] });
+  assert.equal(node('#decisions-section').hidden, true, 'no pending proposals, no section');
+  const proposal = (hash) => ({ id: 'p1', kind: 'company_exclusion', status: 'pending', examples: 3,
+    scope: { reason_code: 'company', company: 'Sample <Labs>' }, change: 'Exclude Sample <Labs>',
+    preview: { exact: true, previewHash: hash, counts: { targeted: { count: 4, estimatedJudgeCalls: 0 }, broad: { count: 30, estimatedJudgeCalls: 30 } } } });
+  window.load();
+  await respond(2, { ...base, decisions: [proposal('hash-1')] });
+  assert.equal(node('#decisions-section').hidden, false);
+  const html = () => node('#decision-list').innerHTML;
+  assert.match(html(), /Company exclusion/);
+  assert.match(html(), /3 answers/);
+  assert.match(html(), /Sample &lt;Labs&gt;/, 'names are escaped');
+  assert.match(html(), /Exact/);
+  assert.match(html(), /data-proposal-action="accept"/);
+  assert.doesNotMatch(html(), /data-proposal-action="confirm-/, 'no confirm before Accept');
+  const click = (action) => node('#decision-list').handlers.click({ target: { closest: (selector) => selector === '[data-proposal-action]'
+    ? { dataset: { proposalAction: action, proposalId: 'p1' } } : null } });
+  const before = requests.length;
+  await click('confirm-targeted');
+  assert.equal(requests.length, before, 'a confirm that was never shown posts nothing');
+  await click('accept');
+  assert.equal(requests.length, before, 'Accept alone posts nothing');
+  assert.match(html(), /data-proposal-action="confirm-targeted"/);
+  assert.match(html(), /data-proposal-action="confirm-all"/);
+  assert.match(html(), /Re-check only these 4/);
+  assert.match(html(), /Re-check all 30, as today/);
+  assert.match(html(), /keep their earlier verdict/);
+  // A refresh with a different preview drops the confirm: the user must look at the new numbers.
+  window.load();
+  await respond(before, { ...base, decisions: [proposal('hash-2')] });
+  assert.doesNotMatch(html(), /data-proposal-action="confirm-/);
+  await click('accept');
+  const posted = requests.length;
+  click('confirm-targeted');
+  const request = requests[posted];
+  assert.equal(request.url, '/api/proposals/p1/accept');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.options.headers['content-type'], 'application/json');
+  assert.deepEqual(JSON.parse(request.options.body), { previewHash: 'hash-2', recheck: 'targeted' });
+  request.resolve({ ok: true, json: async () => ({ ok: true, status: 'accepted' }) });
+  await settle();
+  assert.equal(requests[posted + 1].url, '/api/dashboard/summary', 'the dashboard reloads after a decision');
+  await respond(posted + 1, { ...base, decisions: [] });
+  assert.equal(node('#decisions-section').hidden, false, 'the outcome stays readable right after a decision');
+  assert.equal(html(), '');
+  assert.match(node('#decisions-status').textContent, /Accepted/);
+  node('#language-toggle').click();
+  window.load();
+  await respond(posted + 3, { ...base, decisions: [proposal('hash-3')] });
+  assert.match(html(), /排除公司/);
+  await click('accept');
+  assert.match(html(), /只重查这 4 个/);
+  // A 409 (changed or busy) explains and reloads; a reject posts the note.
+  const conflict = requests.length;
+  click('confirm-all');
+  assert.deepEqual(JSON.parse(requests[conflict].options.body), { previewHash: 'hash-3', recheck: 'all' });
+  requests[conflict].resolve({ ok: false, status: 409, json: async () => ({ error: 'preview changed', code: 'preview_changed' }) });
+  await settle();
+  assert.match(node('#decisions-status').textContent, /变了/);
+  await respond(conflict + 1, { ...base, decisions: [proposal('hash-3')] });
+  const rejecting = requests.length;
+  click('reject');
+  assert.equal(requests[rejecting].url, '/api/proposals/p1/reject');
+  assert.deepEqual(JSON.parse(requests[rejecting].options.body), { note: '' });
 });
