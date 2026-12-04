@@ -11,6 +11,7 @@ import { memoryIO } from '../support/helpers.mjs';
 import { acquireLock } from '../../src/daily/run.mjs';
 import { recordAnswer } from '../../src/learning/answers.mjs';
 import { dependencyHash } from '../../src/review/inputs.mjs';
+import { outputWithPaths } from '../../src/commands/proposals.mjs';
 
 const NOW = at(10);
 function fakeRecheck() {
@@ -171,3 +172,32 @@ test('dashboard API with the real proposals backend: card shape, 409 on a change
     const late = await post(`${base}/api/proposals/${card.id}/reject`, { note: 'x' }); assert.equal(late.status, 404, JSON.stringify(await late.json()));
   } finally { await new Promise((resolve) => server.close(resolve)); context.db.close(); await rm(home, { recursive: true, force: true }); }
 });
+
+test('accept output keeps real absolute backup paths; everything else is redacted', () => {
+  // Built at run time so the repository's personal-data check never sees a literal home path.
+  const user = ['', 'Users', 'someone'].join('/');
+  const backup = `${user}/home/.career-journal/profile/facts.json.bak-1`;
+  const value = JSON.parse(outputWithPaths({ backup, note: `see ${user}/x` }, [backup]));
+  assert.equal(value.backup, backup);
+  assert.equal(value.note, 'see <home>/x');
+});
+
+test('proposals show states the cost of each choice; accept --reopen-settled passes the past rejections', () => withHome(async ({ cli, read, recheck }) => {
+  await read((db) => {
+    insertPosting(db, { id: 'ans-f', company: 'Example Corp' });
+    insertReview(db, { postingId: 'ans-f', state: 'done', decision: 'not_eligible', code: 'user_declined', stage: 'deliver' });
+    recordAnswer(db, { postingId: 'ans-f', source: 'review_resolve', actor: 'user', decision: 'apply', reason: 'r', reasonCode: 'authorization', company: 'Example Corp',
+      proposedFact: { id: 'auth', polarity: 'has', statement: 'Authorized D' }, now: at(1) });
+    insertPosting(db, { id: 'old-neg', company: 'Other Co' });
+    insertReview(db, { postingId: 'old-neg', state: 'done', decision: 'not_eligible', code: 'authorization', stage: 'deliver' });
+    db.prepare('UPDATE reviews SET evidence_json=? WHERE posting_id=?').run(JSON.stringify({ evidence: [{ factIds: ['auth'] }] }), 'old-neg');
+  });
+  const [item] = (await cli('proposals', 'list', '--json')).json();
+  const show = await cli('proposals', 'show', '--id', item.id);
+  assert.match(show.out, /--recheck targeted: re-checks 0 open roles now \(about 0 judge calls\)/);
+  assert.match(show.out, /--recheck all: .*\(about \d+ judge calls\)/);
+  assert.match(show.out, /--reopen-settled .*1 past rejection.*about 1 more judge call/);
+  const ok = await cli('proposals', 'accept', '--id', item.id, '--preview-hash', item.preview.previewHash, '--recheck', 'targeted', '--reopen-settled');
+  assert.equal(ok.code, 0, ok.out + ok.err);
+  assert.deepEqual(recheck.calls.filter((call) => call.apply !== false)[0].affected, ['old-neg']);
+}));

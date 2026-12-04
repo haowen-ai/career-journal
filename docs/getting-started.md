@@ -367,11 +367,11 @@ When you answer a held role (`review resolve --reason-code …`, `queue verify -
 career-journal proposals list [--status pending|needs_draft|all] [--json]
 career-journal proposals show --id <id>          # examples, scope, change, preview, previewHash
 career-journal proposals draft --id <id> --rule-text "<one sentence>"
-career-journal proposals accept --id <id> --preview-hash <hash> --recheck targeted|all
+career-journal proposals accept --id <id> --preview-hash <hash> --recheck targeted|all [--reopen-settled]
 career-journal proposals reject --id <id> --note "<why>"
 ```
 
-The preview lists two re-check sets: `targeted` (the roles the change is about; others keep their verdict by your choice) and `broad` (every role today's replan would re-judge for the same file change), each with its estimated judge calls. `accept` takes a backup (`<file>.bak-<time>-p<id>`), exits 3 when the preview or file changed since it was shown, and 75 while a scan, review run, the nightly, or another accept is running. A rejected proposal is proposed again only after `learning.reproposeAfterNew` (default 3) newer matching answers. Answers recorded before the answer log existed count only with `learning.includeHistory: true`.
+The preview lists two re-check sets: `targeted` (the roles the change is about; others keep their verdict by your choice) and `broad` (every role today's replan would re-judge for the same file change), each with its estimated judge calls. A fact proposal also lists the past rejections that cite the fact; they are re-checked only with `--reopen-settled` (the dashboard's unchecked "Also re-check …" box), because one fact can be cited by hundreds of them. `accept` takes a backup (`<file>.bak-<time>-p<id>`), exits 3 when the preview or file changed since it was shown, and 75 while a scan, review run, the nightly, or another accept is running. A rejected proposal is proposed again only after `learning.reproposeAfterNew` (default 3) newer matching answers. Answers recorded before the answer log existed count only with `learning.includeHistory: true`.
 
 ## Daily Automations
 

@@ -8,7 +8,7 @@ const usage = ['Usage: career-journal proposals list|show|draft|accept|reject',
   '  proposals list [--status pending|needs_draft|accepted|rejected|...|all] [--json]   default: needs_draft and pending',
   '  proposals show --id <id> [--json]   examples, scope, the exact change, the preview (targeted and broad re-check sets, exact or estimate) and its previewHash',
   '  proposals draft --id <id> (--rule-text <sentence> | --fact-statement <text> [--fact-id <id>] [--fact-polarity has|lacks|constraint|unconfirmed] [--fact-value <json>])   wording only, within the proposal\'s scope',
-  '  proposals accept --id <id> --preview-hash <hash> --recheck targeted|all   only after the user\'s explicit yes; exit 3 when the preview or file changed, 75 while busy',
+  '  proposals accept --id <id> --preview-hash <hash> --recheck targeted|all [--reopen-settled]   only after the user\'s explicit yes; --reopen-settled also re-checks past rejections citing the fact; exit 3 when the preview or file changed, 75 while busy',
   '  proposals reject --id <id> [--note <text>]   the user\'s reason; the same evidence is not proposed again'].join('\n');
 
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required\n${usage}`); return value.trim(); };
@@ -21,6 +21,29 @@ function line(item) {
   return [item.id, item.kind, item.status, `${item.examples.length} examples`, scope || '-', impact, item.change.split('\n').at(-1)].join('\t');
 }
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// The accept output names real backup paths (copy-pasteable); every other path, address or number stays redacted.
+export function outputWithPaths(value, paths = []) {
+  const kept = paths.filter(Boolean);
+  const marked = JSON.stringify(value, (key, entry) => (typeof entry === 'string' && kept.includes(entry) ? `\u0000path${kept.indexOf(entry)}\u0000` : entry), 2);
+  return redact(marked).replace(/\\u0000path(\d+)\\u0000/g, (match, index) => JSON.stringify(kept[Number(index)]).slice(1, -1));
+}
+
+// What each accept choice costs, in plain words.
+function choices(item) {
+  const counts = item.preview.counts;
+  if (item.kind === 'company_exclusion') {
+    return ['Choices: no judge calls either way; the next nightly settles these roles as excluded (--recheck targeted and all are the same here).'];
+  }
+  const lines = ['Choices:',
+    `  --recheck targeted: re-checks ${plural(counts.targeted.count, 'open role')} now (about ${plural(counts.targeted.estimatedJudgeCalls, 'judge call')}); every other role keeps its earlier verdict until something else changes it.`,
+    `  --recheck all: re-checks every role this change could touch, as today: ${plural(counts.broad.count, 'role')} (about ${plural(counts.broad.estimatedJudgeCalls, 'judge call')}).`];
+  const settled = counts.settledReopened;
+  if (settled?.count) lines.push(`  --reopen-settled (optional, off unless added): also re-checks ${plural(settled.count, 'past rejection')} that cited this fact (about ${plural(settled.estimatedJudgeCalls, 'more judge call')}).`);
+  return lines;
+}
+
 function details(item) {
   const out = [`Proposal ${item.id} (${item.kind}, ${item.status})`, `Change: ${item.change}`,
     `Scope: ${Object.entries(item.scope).filter(([, value]) => value != null).map(([key, value]) => `${key}=${value}`).join('; ') || '-'}`,
@@ -28,8 +51,9 @@ function details(item) {
   const preview = item.preview;
   if (preview) {
     out.push(`Preview (${preview.exact ? 'exact' : 'estimate'}): targeted ${preview.counts.targeted.count} roles (~${preview.counts.targeted.estimatedJudgeCalls} judge calls),`
-      + ` broad ${preview.counts.broad.count} roles (~${preview.counts.broad.estimatedJudgeCalls} judge calls), settled reopened ${preview.counts.settledReopened}`);
+      + ` broad ${preview.counts.broad.count} roles (~${preview.counts.broad.estimatedJudgeCalls} judge calls), past rejections ${preview.counts.settledReopened?.count ?? 0}`);
     for (const entry of preview.items) out.push(`  ${entry.postingId}\t${entry.company ?? '-'}\t${entry.title ?? '-'}\t${entry.state}/${entry.decision ?? '-'}/${entry.code ?? '-'}\t${entry.change}`);
+    out.push(...choices(item));
     out.push(`previewHash: ${preview.previewHash}`);
   } else if (item.previewError) out.push(`Preview: unavailable (${item.previewError})`);
   if (item.recheck?.kept?.length) out.push(`Kept their earlier verdict by your choice (${item.recheck.kept.length}): ${item.recheck.kept.join(', ')}`);
@@ -63,7 +87,7 @@ export async function proposalsCommand(parsed, io, runtime = {}) {
           if (!proposalRow(db, id)) throw new ProposalError('not_found', `no proposal ${id}`);
           const errors = await refreshPreviews(db, home, { now, recheck, inputs, ids: [id] });
           const item = { ...proposalItem(db, proposalRow(db, id)), ...(errors[id] ? { previewError: errors[id] } : {}) };
-          emit(options.json ? item : details(item));
+          if (options.json) io.out(outputWithPaths(item, [item.backup])); else io.out(redact(details(item)));
           return 0;
         }
         case 'draft': {
@@ -86,9 +110,12 @@ export async function proposalsCommand(parsed, io, runtime = {}) {
         case 'accept': {
           const id = idOf(parsed);
           await recoverApplying(db, home, { now, recheck });
+          const reopen = options['reopen-settled'];
+          if (reopen !== undefined && reopen !== true) throw new Error('--reopen-settled takes no value');
           const result = await acceptProposal({ db, home, id, previewHash: required(options['preview-hash'], '--preview-hash'),
-            recheck: options.recheck === undefined ? undefined : required(options.recheck, '--recheck'), now, recheckModule: recheck, hooks: runtime.proposals?.hooks ?? {} });
-          emit(result);
+            recheck: options.recheck === undefined ? undefined : required(options.recheck, '--recheck'), reopenSettled: reopen === true,
+            now, recheckModule: recheck, hooks: runtime.proposals?.hooks ?? {} });
+          io.out(outputWithPaths(result, [result.backup, result.proposal?.backup]));
           return 0;
         }
         case 'reject': {

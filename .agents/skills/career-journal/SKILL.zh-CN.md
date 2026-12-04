@@ -52,7 +52,7 @@ CAREER JOURNAL 会从用户对暂留岗位的回答中学习，提出一条事�
 - 问用户一次：这个回答是不是关于自己的长期事实（例如“我有美国工作许可”）。只有用户说是，才传 `--fact-id`、`--fact-statement`，以及可选的 `--fact-polarity`/`--fact-value`。
 - 记录回答后运行 `proposals list`。用 `proposals show --id <id>` 向用户展示每条建议：例子、范围、确切改动，以及预览里的两种复查范围（targeted 和 broad，各自预计的判定次数；精确或估计）和 `previewHash`。
 - `needs_draft` 的建议需要措辞：`proposals draft --id <id> --rule-text "<一句平实的话>"`（或 `--fact-statement`）。只写这句话，范围标头由 CLI 写入；规则绝不能比建议的范围更宽。
-- 绝不能代替用户接受（never accept on the user's behalf）。只有用户在对话里明确同意这份预览和所选的复查范围后，才运行 `proposals accept --id <id> --preview-hash <你展示的 hash> --recheck targeted|all`。退出码 3 表示预览或文件已变化，要重新展示；75 表示有运行或另一个接受正在进行，稍后再试。
+- 绝不能代替用户接受（never accept on the user's behalf）。只有用户在对话里明确同意这份预览和所选的复查范围后，才运行 `proposals accept --id <id> --preview-hash <你展示的 hash> --recheck targeted|all`。只有用户也选择重查引用这条事实的过去拒绝时，才加 `--reopen-settled`；`show` 会说明每个选择的花费。退出码 3 表示预览或文件已变化，要重新展示；75 表示有运行或另一个接受正在进行，稍后再试。
 - 用户拒绝时，用 `proposals reject --id <id> --note "<用户的原因>"` 记录；同样的证据不会再次提出。
 
 ## 岗位扫描定时任务

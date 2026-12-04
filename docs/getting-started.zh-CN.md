@@ -361,11 +361,11 @@ career-journal setup --home ~/job-search --material-rules /path/to/personal-resu
 career-journal proposals list [--status pending|needs_draft|all] [--json]
 career-journal proposals show --id <id>          # 例子、范围、改动、预览、previewHash
 career-journal proposals draft --id <id> --rule-text "<一句话>"
-career-journal proposals accept --id <id> --preview-hash <hash> --recheck targeted|all
+career-journal proposals accept --id <id> --preview-hash <hash> --recheck targeted|all [--reopen-settled]
 career-journal proposals reject --id <id> --note "<原因>"
 ```
 
-预览列出两种复查范围：`targeted`（改动针对的岗位；其他岗位按你的选择保留原判定）和 `broad`（同样的文件改动下，现有的重排会重新判定的全部岗位），各自带预计的判定次数。`accept` 会先备份（`<文件>.bak-<时间>-p<id>`）；预览或文件在展示后发生变化时退出码为 3，有扫描、审核运行、每晚任务或另一个接受在进行时为 75。被拒绝的建议要等到出现 `learning.reproposeAfterNew`（默认 3）条更新的同类回答后才会再次提出。回答记录功能之前的历史回答，只有设置 `learning.includeHistory: true` 才会计入。
+预览列出两种复查范围：`targeted`（改动针对的岗位；其他岗位按你的选择保留原判定）和 `broad`（同样的文件改动下，现有的重排会重新判定的全部岗位），各自带预计的判定次数。事实建议还会列出引用这条事实的过去拒绝；只有加 `--reopen-settled`（看板上默认不勾选的“同时重查……”）才会重查它们，因为一条事实可能被几百个过去的拒绝引用。`accept` 会先备份（`<文件>.bak-<时间>-p<id>`）；预览或文件在展示后发生变化时退出码为 3，有扫描、审核运行、每晚任务或另一个接受在进行时为 75。被拒绝的建议要等到出现 `learning.reproposeAfterNew`（默认 3）条更新的同类回答后才会再次提出。回答记录功能之前的历史回答，只有设置 `learning.includeHistory: true` 才会计入。
 
 ## 每日自动化
 

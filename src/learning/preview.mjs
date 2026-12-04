@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { loadReviewInputs } from '../review/inputs.mjs';
+import { dependencyHash, loadReviewInputs } from '../review/inputs.mjs';
 import { deliveryPolicy, parseJson } from '../review/deliver.mjs';
 import { companyExcluded } from '../review/excluded.mjs';
 import { exclusionCandidates } from '../review/exclusion-pass.mjs';
@@ -13,10 +13,13 @@ import { answersByIds, ProposalError, proposalRow, ruleHeader, sha256 } from './
 // The impact preview of a proposal (plan loop-1203 §2, §6.1). Two sets, shown side by side; the user picks one at
 // accept (`--recheck targeted|all`):
 //   targeted: company_exclusion -> exactly the rows the startup exclusion pass would settle or withdraw (exact);
-//             fact -> open rows citing the fact id, the examples, held missing_fact rows asking the same question, and
-//             settled not_eligible rows citing the fact (reopened, counted apart) (estimate);
+//             fact -> open rows citing the fact id, the examples, and held missing_fact rows asking the same question
+//             (estimate);
 //             screening_rule -> open rows and queued leads matching every scope attribute (estimate).
 //   broad:    the rows today's replan would re-queue for the same file change (lane C broadRecheckSet).
+//   settledReopened (fact only): settled not_eligible rows citing the fact. Reopened only when the user also asks for
+//             it at accept (`--reopen-settled`, owner decision 2026-12-04: one fact can be cited by hundreds of past
+//             rejections, each a paid re-judgment).
 // previewHash binds the change, both id sets and the target file's hash; accept recomputes it under the lock.
 
 export const TARGET_FILES = Object.freeze({ fact: 'profile/facts.json', company_exclusion: 'profile/company-overrides.json', screening_rule: 'profile/screening-rules.md' });
@@ -44,7 +47,8 @@ export async function proposedChange(home, row, { inputs = null } = {}) {
     if (!Array.isArray(facts)) throw new Error('profile/facts.json must be an array of facts');
     const index = facts.findIndex((fact) => fact?.id === payload.fact.id);
     const next = index === -1 ? [...facts, payload.fact] : facts.map((fact, at) => (at === index ? payload.fact : fact));
-    newText = `${JSON.stringify(next, null, 2)}\n`;
+    // Unchanged content keeps the file byte for byte; otherwise 2-space JSON with the file's own trailing newline.
+    newText = dependencyHash(next) === dependencyHash(facts) ? currentText : `${JSON.stringify(next, null, 2)}${currentText.endsWith('\n') ? '\n' : ''}`;
     after = { ...before, facts: next };
   } else if (row.kind === 'company_exclusion') {
     const current = currentText == null ? {} : JSON.parse(currentText);
@@ -52,7 +56,8 @@ export async function proposedChange(home, row, { inputs = null } = {}) {
     const aliases = deliveryPolicy(before).companyAliases ?? {};
     const listed = Array.isArray(current.excludedCompanies) ? current.excludedCompanies : [];
     const added = payload.excludedCompanies.filter((name) => !listed.some((item) => companyKey(item, aliases) === companyKey(name, aliases)));
-    newText = `${JSON.stringify({ ...current, excludedCompanies: [...listed, ...added] }, null, 2)}\n`;
+    newText = currentText != null && !added.length ? currentText
+      : `${JSON.stringify({ ...current, excludedCompanies: [...listed, ...added] }, null, 2)}${currentText == null || currentText.endsWith('\n') ? '\n' : ''}`;
     const overrides = before.overrides ?? {};
     after = { ...before, overrides: { ...overrides, excludedCompanies: [...(overrides.excludedCompanies ?? []), ...added] } };
   } else {
@@ -80,7 +85,7 @@ function factTargets(db, factId, examples) {
   const openIds = new Set(open.map((row) => row.postingId));
   const settled = db.prepare(`SELECT p.id,p.company,p.title,r.state,r.decision,r.code,r.evidence_json FROM reviews r JOIN postings p ON p.id=r.posting_id
     ${reviewOwnershipJoins} WHERE p.merged_into IS NULL AND r.state='done' AND r.decision='not_eligible' AND NOT ${userDecisionSql} ORDER BY p.id`).all()
-    .filter((row) => !openIds.has(row.id) && cites(parseJson(row.evidence_json), factId)).map((row) => item(row, 'reopen and re-judge'));
+    .filter((row) => !openIds.has(row.id) && cites(parseJson(row.evidence_json), factId)).map((row) => item(row, 'reopen and re-judge, only with --reopen-settled'));
   return { items: [...open, ...settled], settled: settled.map((row) => row.postingId) };
 }
 
@@ -122,7 +127,8 @@ export async function computePreview(db, home, row, { recheck = null, now, input
   if (row.kind === 'company_exclusion') { targets = exclusionTargets(db, change); exact = true; }
   else if (row.kind === 'fact') targets = factTargets(db, change.payload.fact.id, examples);
   else targets = ruleTargets(db, change.scope, aliases);
-  const targeted = sortedUnique(targets.items.map((entry) => entry.postingId));
+  const settledReopened = sortedUnique(targets.settled);
+  const targeted = sortedUnique(targets.items.map((entry) => entry.postingId).filter((id) => !settledReopened.includes(id)));
   let broad = targeted; let witnesses = null; let alreadyStale = 0; let kept = 0;
   if (row.kind !== 'company_exclusion') {
     if (!recheck) throw new Error('the targeted re-check module is required to preview a fact or screening-rule proposal');
@@ -132,14 +138,14 @@ export async function computePreview(db, home, row, { recheck = null, now, input
     alreadyStale = countOf(dry?.alreadyStale); kept = countOf(dry?.kept);
   }
   const judged = row.kind === 'company_exclusion' ? 0 : null;
-  const previewHash = sha256(JSON.stringify({ kind: row.kind, payload: change.payload, scope: change.scope, targeted, broad, file: change.currentHash }));
+  const previewHash = sha256(JSON.stringify({ kind: row.kind, payload: change.payload, scope: change.scope, targeted, settledReopened, broad, file: change.currentHash }));
   const preview = {
     exact, previewHash, targetFile: change.targetFile, beforeHash: change.currentHash,
-    items: targets.items, targeted, broad, settledReopened: targets.settled,
+    items: targets.items, targeted, broad, settledReopened,
     counts: {
       targeted: { count: targeted.length, estimatedJudgeCalls: judged ?? targeted.length },
       broad: { count: broad.length, estimatedJudgeCalls: judged ?? sortedUnique([...broad, ...targeted]).length },
-      settledReopened: targets.settled.length, alreadyStale, kept,
+      settledReopened: { count: settledReopened.length, estimatedJudgeCalls: settledReopened.length }, alreadyStale, kept,
     },
   };
   return { preview, change, witnesses };

@@ -87,7 +87,8 @@ export async function recoverApplying(db, home, { now, recheck }) {
   return outcome.busy ? [] : outcome.value;
 }
 
-export async function acceptProposal({ db, home, id, previewHash, recheck: mode, now, recheckModule = null, hooks = {} }) {
+export async function acceptProposal({ db, home, id, previewHash, recheck: mode, reopenSettled = false, now, recheckModule = null, hooks = {} }) {
+  if (typeof reopenSettled !== 'boolean') throw new Error('reopenSettled must be true or false');
   if (!RECHECK_CHOICES.includes(mode)) throw new Error('--recheck is required: targeted (re-check only the listed roles) or all (re-check every role the change could touch)');
   if (typeof previewHash !== 'string' || !previewHash) throw new Error('--preview-hash is required: the previewHash shown by proposals show');
   const recheck = await loadRecheck(recheckModule);
@@ -108,7 +109,9 @@ export async function acceptProposal({ db, home, id, previewHash, recheck: mode,
       throw new ProposalError('preview_changed', 'the preview changed since it was shown; show it to the user again and accept with the new previewHash');
     }
     const backup = change.currentText == null ? null : `${change.absolute}.bak-${stamp(now)}-p${id.slice(0, 8)}`;
-    const plan = { before: witnesses?.before ?? null, after: witnesses?.after ?? null, affected: preview.targeted, recheck: mode, targetFile: change.targetFile, backup };
+    // Past rejections citing the fact are reopened only when the user asked for it (--reopen-settled).
+    const affected = reopenSettled ? [...preview.targeted, ...preview.settledReopened].sort() : preview.targeted;
+    const plan = { before: witnesses?.before ?? null, after: witnesses?.after ?? null, affected, recheck: mode, reopenSettled, targetFile: change.targetFile, backup };
     const marked = db.prepare("UPDATE proposals SET status='applying',after_hash=?,recheck_plan_json=?,target_file=?,updated_at=? WHERE id=? AND status='pending'")
       .run(change.afterHash, JSON.stringify(plan), change.targetFile, now, id);
     if (marked.changes !== 1) throw new ProposalError('not_found', `proposal ${id} is no longer pending`);
@@ -118,7 +121,7 @@ export async function acceptProposal({ db, home, id, previewHash, recheck: mode,
     await rename(temp, change.absolute);
     await hooks.afterFileWrite?.();
     const result = finishApplying(db, row, plan, recheck, now);
-    return { status: 'accepted', id, kind: row.kind, recheck: mode, targetFile: change.targetFile, backup, result, proposal: proposalItem(db, proposalRow(db, id)) };
+    return { status: 'accepted', id, kind: row.kind, recheck: mode, reopenSettled, targetFile: change.targetFile, backup, result, proposal: proposalItem(db, proposalRow(db, id)) };
   });
 }
 
@@ -161,10 +164,10 @@ export function createProposalsApi({ recheckModule = null, hooks = {} } = {}) {
       const item = proposalItem(db, proposalRow(db, id));
       return errors[id] ? { ...item, previewError: errors[id] } : item;
     },
-    async accept({ db, home, id, previewHash, recheck, now = null }) {
+    async accept({ db, home, id, previewHash, recheck, reopenSettled = false, now = null }) {
       const at = timeNow(now); const module = await loadRecheck(recheckModule);
       await recoverApplying(db, home, { now: at, recheck: module });
-      return acceptProposal({ db, home, id, previewHash, recheck, now: at, recheckModule: module, hooks });
+      return acceptProposal({ db, home, id, previewHash, recheck, reopenSettled, now: at, recheckModule: module, hooks });
     },
     async reject({ db, home, id, note = null, now = null }) {
       const at = timeNow(now); const recheck = await loadRecheck(recheckModule);

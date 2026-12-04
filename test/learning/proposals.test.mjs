@@ -103,7 +103,7 @@ test('company exclusion: the exact preview is the set the exclusion pass settles
   assert.equal(item.kind, 'company_exclusion');
   assert.equal(item.preview.exact, true);
   assert.deepEqual(item.preview.targeted, ['acme-due', 'acme-held', 'acme-lead']);
-  assert.deepEqual(item.preview.counts, { targeted: { count: 3, estimatedJudgeCalls: 0 }, broad: { count: 3, estimatedJudgeCalls: 0 }, settledReopened: 0, alreadyStale: 0, kept: 0 });
+  assert.deepEqual(item.preview.counts, { targeted: { count: 3, estimatedJudgeCalls: 0 }, broad: { count: 3, estimatedJudgeCalls: 0 }, settledReopened: { count: 0, estimatedJudgeCalls: 0 }, alreadyStale: 0, kept: 0 });
   const result = await api.accept({ db, home, id: item.id, previewHash: item.preview.previewHash, recheck: 'targeted', now: NOW });
   assert.equal(result.status, 'accepted');
   assert.equal(result.backup, null, 'no company-overrides.json existed');
@@ -133,10 +133,10 @@ test('fact proposal: estimate with targeted, broad and settled reopenings apart;
   const shown = await api.show({ db, home, id: item.id, now: NOW });
   assert.deepEqual(await profileHashes(), hashes, 'list and show write no profile file');
   assert.equal(shown.preview.exact, false);
-  assert.deepEqual(shown.preview.targeted, ['cites-evidence', 'cites-hold', 'same-question', 'settled-cites']);
-  assert.deepEqual(shown.preview.settledReopened, ['settled-cites']);
-  assert.equal(shown.preview.counts.settledReopened, 1);
-  assert.deepEqual(shown.preview.counts.targeted, { count: 4, estimatedJudgeCalls: 4 });
+  assert.deepEqual(shown.preview.targeted, ['cites-evidence', 'cites-hold', 'same-question'], 'targeted is open rows only');
+  assert.deepEqual(shown.preview.settledReopened, ['settled-cites'], 'past rejections are a separate opt-in');
+  assert.deepEqual(shown.preview.counts.settledReopened, { count: 1, estimatedJudgeCalls: 1 });
+  assert.deepEqual(shown.preview.counts.targeted, { count: 3, estimatedJudgeCalls: 3 });
   assert.equal(shown.preview.counts.broad.count, 4, 'every open due/held row in the fake broad set');
   assert.equal(shown.preview.counts.alreadyStale, 1);
   assert.match(shown.change, /^Fact auth \(has\): Authorized/);
@@ -156,7 +156,7 @@ test('fact proposal: estimate with targeted, broad and settled reopenings apart;
   assert.ok((await readFile(path.join(profile, 'facts.json'), 'utf8')).endsWith('}\n]\n'));
   const applied = recheck.calls.filter((call) => call.apply !== false);
   assert.equal(applied.length, 1);
-  assert.deepEqual(applied[0].affected, shown.preview.targeted);
+  assert.deepEqual(applied[0].affected, shown.preview.targeted, 'without reopenSettled the past rejections are not reopened');
   assert.equal(applied[0].recheck, 'targeted');
   assert.equal(applied[0].proposalId, item.id);
   assert.notEqual(applied[0].before.facts, applied[0].after.facts);
@@ -164,8 +164,42 @@ test('fact proposal: estimate with targeted, broad and settled reopenings apart;
   assert.equal(after.status, 'accepted');
   assert.deepEqual(after.recheck.kept, ['p-kept']);
   const plan = JSON.parse(db.prepare('SELECT recheck_plan_json FROM proposals WHERE id=?').get(item.id).recheck_plan_json);
-  assert.deepEqual(Object.keys(plan).sort(), ['affected', 'after', 'backup', 'before', 'recheck', 'targetFile']);
+  assert.deepEqual(Object.keys(plan).sort(), ['affected', 'after', 'backup', 'before', 'recheck', 'reopenSettled', 'targetFile']);
   assert.equal(plan.targetFile, 'profile/facts.json');
+}));
+
+test('reopenSettled: past rejections citing the fact are reopened only on request; the previewHash does not depend on the choice', () => withHome(async ({ home, db }) => {
+  const recheck = fakeRecheck();
+  const api = createProposalsApi({ recheckModule: recheck });
+  answered(db, { company: 'Example Corp', reasonCode: 'authorization', proposedFact: { id: 'auth', polarity: 'has', statement: 'Authorized C' } });
+  heldRow(db, 'open-cites', { evidence: { holdFactIds: ['auth'] } });
+  heldRow(db, 'settled-cites', { state: 'done', decision: 'not_eligible', code: 'authorization', evidence: { evidence: [{ factIds: ['auth'] }] } });
+  const [item] = await api.list({ db, home, now: NOW });
+  await assert.rejects(api.accept({ db, home, id: item.id, previewHash: item.preview.previewHash, recheck: 'targeted', reopenSettled: 'yes', now: NOW }), /reopenSettled must be true or false/);
+  const result = await api.accept({ db, home, id: item.id, previewHash: item.preview.previewHash, recheck: 'targeted', reopenSettled: true, now: NOW });
+  assert.equal(result.reopenSettled, true);
+  const applied = recheck.calls.filter((call) => call.apply !== false);
+  assert.deepEqual(applied[0].affected, ['open-cites', 'settled-cites']);
+  const plan = JSON.parse(db.prepare('SELECT recheck_plan_json FROM proposals WHERE id=?').get(item.id).recheck_plan_json);
+  assert.equal(plan.reopenSettled, true);
+}));
+
+test('facts.json keeps its trailing-newline convention, and an unchanged fact leaves the file byte-identical', () => withHome(async ({ home, db, profile }) => {
+  const recheck = fakeRecheck();
+  const api = createProposalsApi({ recheckModule: recheck });
+  const file = path.join(profile, 'facts.json');
+  await writeFile(file, JSON.stringify(FACTS, null, 2));
+  answered(db, { company: 'Example Corp', reasonCode: 'other', proposedFact: { ...FACTS.find((fact) => fact.id === 'python') } });
+  const [same] = await api.list({ db, home, now: NOW });
+  const before = await readFile(file, 'utf8');
+  await api.accept({ db, home, id: same.id, previewHash: same.preview.previewHash, recheck: 'targeted', now: NOW });
+  assert.equal(await readFile(file, 'utf8'), before, 'identical content: identical bytes');
+  answered(db, { company: 'Example Corp', reasonCode: 'other', proposedFact: { id: 'excel', polarity: 'has', statement: 'Uses spreadsheets' } });
+  const [added] = await api.list({ db, home, now: NOW });
+  await api.accept({ db, home, id: added.id, previewHash: added.preview.previewHash, recheck: 'targeted', now: NOW });
+  const text = await readFile(file, 'utf8');
+  assert.ok(!text.endsWith('\n'), 'no trailing newline added');
+  assert.equal(JSON.parse(text).at(-1).id, 'excel');
 }));
 
 test('screening rule: draft, preview over scope attributes, accept appends the CLI header and the sentence', () => withHome(async ({ home, db, profile, profileHashes }) => {
