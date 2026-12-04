@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { redact } from '../runtime/redact.mjs';
+import { redact, redactCredentials } from '../runtime/redact.mjs';
 
 export const MAX_RAW_SCAN_BYTES = 200_000_000;
 
@@ -49,9 +49,18 @@ export function executeCareerOpsProcess({ command, args, cwd, env, stdin, timeou
     const handle = { stop };
     const onAbort = () => stop('Process cancelled');
     active.add(handle);
+    // Redact the whole capture first, then cut: a cut can never strip the prefix that marks a secret. A tail that
+    // starts inside a line drops that partial line (unless the tail is one line).
+    const tailOf = (text) => {
+      const clean = redact(redactCredentials(text));
+      if (clean.length <= TIMEOUT_TAIL_CHARS) return clean;
+      const tail = clean.slice(-TIMEOUT_TAIL_CHARS);
+      const newline = tail.indexOf('\n');
+      return clean[clean.length - TIMEOUT_TAIL_CHARS - 1] === '\n' || newline < 0 ? tail : tail.slice(newline + 1);
+    };
     const timedOut = () => {
-      const stdoutTail = redact(stdout.slice(-TIMEOUT_TAIL_CHARS));
-      const stderrTail = redact(stderr.slice(-TIMEOUT_TAIL_CHARS));
+      const stdoutTail = tailOf(stdout);
+      const stderrTail = tailOf(stderr);
       const tails = [[stderrTail, 'stderr'], [stdoutTail, 'stdout']].filter(([text]) => text.trim()).map(([text, name]) => `; ${name} tail: ${text.trim()}`).join('');
       stop(`${label} timed out after ${timeoutMs}ms${tails}`, 400, 'PROCESS_TIMEOUT');
       Object.assign(failure, { stdoutTail, stderrTail });

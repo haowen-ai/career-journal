@@ -125,3 +125,39 @@ test('a process timeout names its command and keeps redacted stdout/stderr tails
   assert.match(caught.message, /stdout tail: x+ stdout-end <home>\/secret$/);
   assert.ok(!caught.message.includes(address) && !caught.message.includes(homePath), 'redacted');
 });
+
+// Review 2026-12-03: the timeout tails must not carry credentials. Secrets are redacted on the whole captured output
+// before the tail is cut (so truncation cannot strip a prefix and leave a bare secret), and a partial first line is
+// dropped. Every secret below is synthetic and built at run time.
+test('timeout tails redact credentials before truncating and drop a partial first line', async () => {
+  const fake = (prefix, length = 40) => `${prefix}${'Ab3'.repeat(Math.ceil(length / 3)).slice(0, length)}`;
+  const secrets = {
+    bearer: fake('', 48), basic: fake('', 32), envKey: fake('', 36), token: fake('', 30), password: fake('', 20),
+    sk: fake(['sk', 'proj-'].join('-'), 40), ghp: fake(['ghp', ''].join('_'), 36), xox: fake(['xoxb', '1-'].join('-'), 30),
+    apiKey: fake('', 33), jsonToken: fake('', 28),
+  };
+  const lines = [
+    `Authorization: Bearer ${secrets.bearer}`,
+    `proxy said Basic ${secrets.basic}`,
+    `${['OPENAI', 'API', 'KEY'].join('_')}=${secrets.envKey}`,
+    `GITHUB_TOKEN: ${secrets.token}`,
+    `password=${secrets.password}`,
+    `using ${secrets.sk} and ${secrets.ghp} and ${secrets.xox}`,
+    JSON.stringify({ apiKey: secrets.apiKey, token: secrets.jsonToken, model: 'm' }),
+  ];
+  // Truncating first would cut the raw output right after "Authorization: Bearer " and keep the bare token.
+  const cut = `Authorization: Bearer ${secrets.bearer}`;
+  const body = `${lines.join('\n')}\n`;
+  const rest = `${body}${'r'.repeat(4096 - secrets.bearer.length - 1 - body.length)}`;
+  const stdout = `${'w'.repeat(5000)}\n${cut}\n${rest}`;
+  assert.equal(stdout.slice(-4096).slice(0, secrets.bearer.length), secrets.bearer, 'fixture: a raw 4096-character tail starts with the bare token');
+  const script = `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(lines.join('\n'))}); setInterval(() => {}, 1000);`;
+  let caught;
+  try { await executeCareerOpsProcess({ command: process.execPath, args: ['-e', script], timeoutMs: 400, label: 'codex exec' }); } catch (error) { caught = error; }
+  assert.equal(caught?.code, 'PROCESS_TIMEOUT');
+  for (const text of [caught.message, caught.stdoutTail, caught.stderrTail]) {
+    for (const [name, value] of Object.entries(secrets)) assert.ok(!text.includes(value), `${name} leaked`);
+  }
+  assert.ok(caught.stdoutTail.startsWith('Authorization: Bearer <secret>\n'), caught.stdoutTail.slice(0, 80));
+  assert.match(caught.stderrTail, /"model":"m"/, 'ordinary fields stay');
+});
