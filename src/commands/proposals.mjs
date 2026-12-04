@@ -38,20 +38,20 @@ function choices(item) {
   }
   const lines = ['Choices:',
     `  --recheck targeted: re-checks ${plural(counts.targeted.count, 'open role')} now (about ${plural(counts.targeted.estimatedJudgeCalls, 'judge call')}); every other role keeps its earlier verdict until something else changes it.`,
-    `  --recheck all: re-checks every role this change could touch, as today: ${plural(counts.all.count, 'role')} (about ${plural(counts.all.estimatedJudgeCalls, 'judge call')}).`];
+    `  --recheck all: re-checks every role this change could touch, as today: ${plural((counts.all ?? counts.broad).count, 'role')} (about ${plural((counts.all ?? counts.broad).estimatedJudgeCalls, 'judge call')}).`];
   const settled = counts.settledReopened;
   if (settled?.count) lines.push(`  --reopen-settled (optional, off unless added): also re-checks ${plural(settled.count, 'past rejection')} that cited this fact (about ${plural(settled.estimatedJudgeCalls, 'more judge call')}).`);
   return lines;
 }
 
-function details(item) {
+export function proposalDetails(item) {
   const out = [`Proposal ${item.id} (${item.kind}, ${item.status})`, `Change: ${item.change}`,
     `Scope: ${Object.entries(item.scope).filter(([, value]) => value != null).map(([key, value]) => `${key}=${value}`).join('; ') || '-'}`,
     `Examples (${item.examples.length}):`, ...item.examples.map((answer) => `  ${answer.answeredAt}\t${answer.postingId ?? '-'}\t${answer.decision}\t${answer.reasonCode ?? '-'}\t${answer.company ?? '-'}\t${answer.reason}`)];
   const preview = item.preview;
   if (preview) {
     out.push(`Preview (${preview.exact ? 'exact' : 'estimate'}): targeted ${preview.counts.targeted.count} roles (~${preview.counts.targeted.estimatedJudgeCalls} judge calls),`
-      + ` all ${preview.counts.all.count} roles (~${preview.counts.all.estimatedJudgeCalls} judge calls; broad alone ${preview.counts.broad.count}), past rejections ${preview.counts.settledReopened?.count ?? 0}`);
+      + ` all ${(preview.counts.all ?? preview.counts.broad).count} roles (~${(preview.counts.all ?? preview.counts.broad).estimatedJudgeCalls} judge calls; broad alone ${preview.counts.broad.count}), past rejections ${preview.counts.settledReopened?.count ?? 0}`);
     for (const entry of preview.items) out.push(`  ${entry.postingId}\t${entry.company ?? '-'}\t${entry.title ?? '-'}\t${entry.state}/${entry.decision ?? '-'}/${entry.code ?? '-'}\t${entry.change}`);
     out.push(...choices(item));
     out.push(`previewHash: ${preview.previewHash}`);
@@ -87,7 +87,7 @@ export async function proposalsCommand(parsed, io, runtime = {}) {
           if (!proposalRow(db, id)) throw new ProposalError('not_found', `no proposal ${id}`);
           const errors = await refreshPreviews(db, home, { now, recheck, inputs, ids: [id] });
           const item = { ...proposalItem(db, proposalRow(db, id)), ...(errors[id] ? { previewError: errors[id] } : {}) };
-          if (options.json) io.out(outputWithPaths(item, [item.backup])); else io.out(redact(details(item)));
+          if (options.json) io.out(outputWithPaths(item, [item.backup])); else io.out(redact(proposalDetails(item)));
           return 0;
         }
         case 'draft': {

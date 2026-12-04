@@ -201,3 +201,12 @@ test('proposals show states the cost of each choice; accept --reopen-settled pas
   assert.equal(ok.code, 0, ok.out + ok.err);
   assert.deepEqual(recheck.calls.filter((call) => call.apply !== false)[0].affected, ['old-neg']);
 }));
+
+test('show renders a saved preview from before counts.all existed (falls back to broad)', async () => {
+  const { proposalDetails } = await import('../../src/commands/proposals.mjs');
+  const legacy = { id: 'p1', kind: 'fact', status: 'accepted', change: 'x', scope: { reason_code: 'graduation' }, examples: [],
+    preview: { exact: false, previewHash: 'h', items: [], counts: { targeted: { count: 1, estimatedJudgeCalls: 1 }, broad: { count: 3, estimatedJudgeCalls: 3 } } } };
+  const text = proposalDetails(legacy);
+  assert.match(text, /all 3 roles/);
+  assert.match(text, /--recheck all: .*3 roles/);
+});
