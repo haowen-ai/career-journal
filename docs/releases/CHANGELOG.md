@@ -4,7 +4,7 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
-## [3.0.0] - 2026-12-03
+## [3.0.0] - 2026-12-04
 
 Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several repository paths moved. Commands, data and nightly behaviour of a 2.x `.career-journal/` workspace are otherwise unchanged. It also adds the learning loop and the dashboard's Apply / Skip review.
 
@@ -42,6 +42,7 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 - A process that times out now names its command and keeps the last 4 KB of its output and error output, with passwords, tokens and cookie headers removed, so a hung call can be diagnosed from the receipt.
 - Scan ingest is much faster: company keys, title words and database statements are reused instead of rebuilt for every row.
 - `prune` is much faster: migration 013 indexes sightings by observation, and old observations are found without scanning every sighting per candidate. The same rows are deleted.
+- CareerOps is pinned to `1.40.0-cj.2` of the haowen-ai/career-ops fork, which changes how Workday scans run. A board with a United States country value is read for US postings only; postings with no location are still kept. A board that tags interns by job type is also searched with its first keyword term, which catches interns the tag misses. Each of these extra queries reads at most 10 more pages (`extra_query_max_pages`). A Cloudflare challenge on the first request to a site now retries that request instead of slowing every site. On the 652 Workday boards, recall checked against the previous scan found no open US posting lost, and a full scan makes about 1.35 times the old number of requests and takes about an hour and a half.
 
 ### Removed
 
