@@ -10,20 +10,26 @@ export const TIMEOUT_TAIL_CHARS = 4096;
 // before the tail is still recognised, but bounded so a large capture costs the same as a small one.
 export const TIMEOUT_REDACT_WINDOW = 65536;
 
-// Drop a partial first line when `text` was cut from a longer string (a text that is one line is kept).
+// What a tail shows when the kept part is the inside of one long line: where that line began (and what it was) is
+// unknown, so none of it is shown.
+export const LONG_LINE_OMITTED = '[output truncated: single long line omitted]';
+// Drop a partial first line when `cut` was cut from the longer `whole`; null when the cut has no line start at all.
 const fromLineStart = (whole, cut) => {
   if (cut.length === whole.length || whole[whole.length - cut.length - 1] === '\n') return cut;
   const newline = cut.indexOf('\n');
-  return newline < 0 ? cut : cut.slice(newline + 1);
+  return newline < 0 ? null : cut.slice(newline + 1);
 };
 // The redacted end of a captured stream: the last TIMEOUT_REDACT_WINDOW characters from a line start, credentials
-// redacted on that whole window, then the last TIMEOUT_TAIL_CHARS from a line start, then personal data redacted.
+// redacted on that whole window, then the last TIMEOUT_TAIL_CHARS from a line start, then personal data redacted. A cut
+// that falls inside one long line (no line start in what is kept) gives LONG_LINE_OMITTED instead.
 // Credential redaction runs before the tail is cut, so a cut cannot strip the prefix that marks a secret.
 export function timeoutTail(text) {
   const raw = String(text ?? '');
   const window = fromLineStart(raw, raw.slice(-TIMEOUT_REDACT_WINDOW));
+  if (window === null) return LONG_LINE_OMITTED;
   const clean = redactCredentials(window);
-  return redact(fromLineStart(clean, clean.slice(-TIMEOUT_TAIL_CHARS)));
+  const tail = fromLineStart(clean, clean.slice(-TIMEOUT_TAIL_CHARS));
+  return tail === null ? LONG_LINE_OMITTED : redact(tail);
 }
 
 // Each wrapper owns its child's group. Bridge signal handlers also stop nested groups.

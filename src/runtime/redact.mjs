@@ -30,6 +30,8 @@ export function redact(text) {
 const NAME_START = '(?<![A-Za-z0-9_.-])';
 const SECRET_NAME = '[A-Za-z0-9_.-]{0,64}(?:key|token|secret|passw(?:or)?d|pwd|credential|auth(?:orization)?|cookie|session)[A-Za-z0-9_.-]{0,64}';
 const CREDENTIAL_PATTERNS = [
+  // A Cookie / Set-Cookie header loses its whole value (every pair and attribute), not pair by pair.
+  [/(?<![A-Za-z0-9_-])((?:Set-)?Cookie[ \t]*:[ \t]*)[^\r\n]*/gi, '$1<secret>'],
   [/\b(Bearer|Basic|Token|Digest)(\s+)[A-Za-z0-9._~+/=:-]{6,}/gi, '$1$2<secret>'],
   [new RegExp(`("${SECRET_NAME}"\\s*:\\s*)"(?:[^"\\\\]|\\\\.)*"`, 'gi'), '$1"<secret>"'],
   [new RegExp(`('${SECRET_NAME}'\\s*:\\s*)'(?:[^'\\\\]|\\\\.)*'`, 'gi'), "$1'<secret>'"],

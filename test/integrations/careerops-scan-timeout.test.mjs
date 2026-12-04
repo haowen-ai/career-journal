@@ -105,8 +105,8 @@ test('a process timeout names its command and keeps redacted stdout/stderr tails
   const homePath = ['', 'Users', 'someone', 'secret'].join('/');
   const address = ['jane', 'corp.io'].join('@');
   const script = [
-    `process.stdout.write("x".repeat(6000) + " stdout-end ${homePath}");`,
-    `process.stderr.write("stderr-start " + "y".repeat(5000) + " stderr-end ${address}");`,
+    `process.stdout.write(("x".repeat(99) + "\\n").repeat(60) + "x".repeat(40) + " stdout-end ${homePath}");`,
+    `process.stderr.write("stderr-start\\n" + ("y".repeat(99) + "\\n").repeat(50) + "y".repeat(40) + " stderr-end ${address}");`,
     'setInterval(() => {}, 1000);',
   ].join('');
   let caught;
@@ -117,12 +117,12 @@ test('a process timeout names its command and keeps redacted stdout/stderr tails
   assert.match(caught.message, /^codex exec timed out after 400ms/);
   assert.doesNotMatch(caught.message, /CareerOps/);
   for (const [tail, end] of [[caught.stdoutTail, 'stdout-end <home>/secret'], [caught.stderrTail, 'stderr-end <email>']]) {
-    assert.ok(tail.length <= 4096 && tail.length > 4000, `tail length ${tail?.length}`);
+    assert.ok(tail.length <= 4096 && tail.length > 3900, `tail length ${tail?.length}`);
     assert.ok(tail.endsWith(end), tail.slice(-60));
   }
   assert.doesNotMatch(caught.stderrTail, /stderr-start/, 'only the tail is kept');
-  assert.match(caught.message, /stderr tail: y+ stderr-end <email>/);
-  assert.match(caught.message, /stdout tail: x+ stdout-end <home>\/secret$/);
+  assert.match(caught.message, /stderr tail: [y\n]+ stderr-end <email>/);
+  assert.match(caught.message, /stdout tail: [x\n]+ stdout-end <home>\/secret$/);
   assert.ok(!caught.message.includes(address) && !caught.message.includes(homePath), 'redacted');
 });
 
@@ -166,7 +166,8 @@ test('timeout tails redact credentials before truncating and drop a partial firs
 // child was signalled. The tail is built from a bounded window, after the stop signal, in linear time.
 test('a 1 MB alphanumeric capture gives its timeout tail in well under 500 ms', () => {
   const runs = { letters: 'x'.repeat(1 << 20), keys: 'key'.repeat(349526).slice(0, 1 << 20),
-    base64: Array.from({ length: 1 << 20 }, (_, i) => 'ABCxyz0129+/keyTOKEN_'[(i * 7) % 21]).join('') };
+    base64: Array.from({ length: 1 << 20 }, (_, i) => 'ABCxyz0129+/keyTOKEN_'[(i * 7) % 21]).join(''),
+    lines: `${'k3y'.repeat(85)}\n`.repeat(4096) };
   for (const [name, text] of Object.entries(runs)) {
     const started = performance.now();
     const tail = timeoutTail(text);
@@ -177,7 +178,7 @@ test('a 1 MB alphanumeric capture gives its timeout tail in well under 500 ms', 
 });
 
 test('a process with 1 MB of alphanumeric output times out promptly with its tail', async () => {
-  const script = 'process.stdout.write("key".repeat(349526)); process.stderr.write("Ab3".repeat(349526)); setInterval(() => {}, 1000);';
+  const script = 'process.stdout.write(("key".repeat(85) + "\\n").repeat(4096) + "key"); process.stderr.write("Ab3".repeat(349526)); setInterval(() => {}, 1000);';
   let caught; let fired;
   const started = performance.now();
   try {
@@ -190,5 +191,21 @@ test('a process with 1 MB of alphanumeric output times out promptly with its tai
   // 1500 ms timeout + 400 ms kill grace; building the error adds well under 500 ms.
   assert.ok(elapsed < 1500 + 400 + 500, `rejected after ${elapsed.toFixed(0)} ms`);
   assert.ok(caught.stdoutTail.length <= 4096 && caught.stdoutTail.endsWith('key'));
-  assert.ok(caught.stderrTail.endsWith('Ab3'));
+  assert.equal(caught.stderrTail, '[output truncated: single long line omitted]', 'one 1 MB line is omitted');
+});
+
+// Review 2026-12-03: a cut that lands in one long line (no newline in what is kept) cannot show where that line began,
+// so it is omitted; Cookie and Set-Cookie headers lose their whole value.
+test('a cut single long line is omitted and cookie headers are redacted whole', async () => {
+  const token = 'Tk9'.repeat(24000);
+  assert.equal(timeoutTail(`Authorization: Bearer ${token}`), '[output truncated: single long line omitted]');
+  assert.equal(timeoutTail(`ok\nAuthorization: Bearer ${token}`), '[output truncated: single long line omitted]');
+  const shortLine = `${'q'.repeat(5000)}`;
+  assert.equal(timeoutTail(`head\n${shortLine}`), '[output truncated: single long line omitted]', 'the 4096 cut inside one line');
+  const pair = ['sid', 'Zz8'.repeat(8)].join('=');
+  const other = ['pref', 'Yy7'.repeat(6)].join('=');
+  for (const header of ['Cookie', 'Set-Cookie', 'cookie']) {
+    const tail = timeoutTail(`${header}: ${pair}; ${other}; Path=/; HttpOnly\nnext line`);
+    assert.equal(tail, `${header}: <secret>\nnext line`);
+  }
 });
