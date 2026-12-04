@@ -22,20 +22,24 @@ test('dashboard preview seed is synthetic, recognizable, and contains no applica
 
     const showcase = applications.filter((item) => !item.externalId.startsWith('DEMO-H-'));
     assert.deepEqual(showcase.map(({ company }) => company), [
+      'Adobe · Demo',
       'Amazon · Demo',
       'Apple · Demo',
       'Google · Demo',
       'Meta · Demo',
       'Microsoft · Demo',
       'NVIDIA · Demo',
+      'Netflix · Demo',
+      'Salesforce · Demo',
       'Tesla · Demo',
+      'Uber · Demo',
     ]);
     // The older fictional history that feeds the status flow and the fit comparison.
     const history = applications.filter((item) => item.externalId.startsWith('DEMO-H-'));
     assert.equal(history.length, 66);
     for (const item of history) assert.match(item.company, / · Demo$/);
     const fits = context2Fits;
-    assert.deepEqual(fits, { high: 28, low: 21, medium: 24 });
+    assert.deepEqual(fits, { high: 30, low: 22, medium: 25 });
     for (const item of applications) {
       assert.match(item.externalId, /^DEMO-/);
       assert.equal(item.jobUrl, null);

@@ -244,6 +244,7 @@ career-journal profile set --home ~/job-search --key sources.atsBoards --value '
 career-journal scan run --home ~/job-search --dry-run
 career-journal scan run --home ~/job-search --json
 career-journal queue list --home ~/job-search
+career-journal queue list --home ~/job-search --approved --json
 career-journal queue verify --home ~/job-search --id <application> --result ok --reason "Official posting checked" --deadline 2026-10-15T23:59:00-04:00
 career-journal queue verify --home ~/job-search --id <application> --result skip --reason "PhD students only"
 career-journal queue verify --home ~/job-search --id <application> --result skip --reason "Not for me" --actor user
@@ -257,9 +258,9 @@ career-journal queue score --home ~/job-search
 - **筛选：** 条件全部来自个人资料：季度与职位类型、方向关键词、学历（只招博士或只招本科生的写法；只是提到本科学位不会被排除）、公民身份、安全许可、出口管制或签证担保要求、明确写出不提供转正机会的职位，以及按 `search.locations` 顺序和 `remoteOk` 计算的地点排序。地点写了 `"seasons":["summer"]` 时只对暑期岗位生效，写了 `"seasons":["off-season"]` 时只对秋季、冬季、春季学期以及没写暑期的 co-op 生效；不写 `seasons` 的地点对所有学期生效。每个被排除的职位都在 `--json` 输出中写明原因
 - **去重：** 来源 ID 相同、链接中的职位编号相同、链接相同，或同一公司的职位名称几乎一致，都算同一个职位，只投一次。已经投递或已跳过的职位不会再次进入队列；名称相近的职位会进入队列并标注“可能重复”
 - **匹配度：** 先由 Jev 给出 `high`、`medium` 或 `low`，再交给已配置的大语言模型。两者都没有时，用本地规则判断：职位名称含主要方向为 `high`，含次要方向为 `medium`，并在备注中写明是规则判断
-- **队列：** Agent 逐个阅读新职位的官网原文，再用 `queue verify --id <application> --result ok|skip --reason <原因> [--deadline <iso>]` 记录；每个“不投”都有原因，`skip` 会把线索改为 `withdrawn`，并记录一条带原因的事件。默认记为 Agent 按规则跳过；用户本人不投时加 `--actor user`。规则作废后，`queue reopen --reason <前缀> [--apply]` 把按该规则撤下的申请交回审查。`queue list` 列出尚未跳过的线索，按匹配度、截止时间、地点排序和发布时间排列。`queue score [--all] [--limit <n>] [--dry-run]` 给还没有匹配度的队列岗位评分（例如 2.0 之前记录的或手动加的线索），评分方式与扫描相同：先 Jev，再大语言模型，最后规则；`--all` 会重新评所有队列岗位
+- **队列：** Agent 逐个阅读新职位的官网原文，再用 `queue verify --id <application> --result ok|skip --reason <原因> [--deadline <iso>]` 记录；每个“不投”都有原因，`skip` 会把线索改为 `withdrawn`，并记录一条带原因的事件。默认记为 Agent 按规则跳过；用户本人不投时加 `--actor user`。规则作废后，`queue reopen --reason <前缀> [--apply]` 把按该规则撤下的申请交回审查。`queue list` 列出尚未跳过的线索，按匹配度、截止时间、地点排序和发布时间排列；加 `--json` 时每个岗位带 `userReview`（你在看板上点过「投」为 `"approved"`，否则为 `null`），`queue list --approved` 只列出你点过「投」的岗位（见[在看板上审核：投或不投](#在看板上审核投或不投)）。`queue score [--all] [--limit <n>] [--dry-run]` 给还没有匹配度的队列岗位评分（例如 2.0 之前记录的或手动加的线索），评分方式与扫描相同：先 Jev，再大语言模型，最后规则；`--all` 会重新评所有队列岗位
 - **同一项目的多个职位编号：** 有的公司把同一个项目按办公地点拆成几个职位编号。同一家公司、同一标题的申请算同一个项目；Workday 职位的办公地点以链接里的地点为准，页面另列的地点不算。`queue list` 为这类线索附上 `program`（每个编号的地点、是否在 `search.locations` 范围内、状态和跳过原因），并选出代表：范围内已投的那个；没有就选范围内地点最好的那个。范围外的编号永远不当代表，已投的也不算；不是代表的队列线索标 `programOk: false`、附说明并排到最后。`queue siblings --id <application> | --url <job link>` 对任何状态的申请给出同样的视图，挑投递批次前先看一下
-- **看板：** 线索卡片显示匹配度、按工作区时区显示的截止时间和剩余天数（或“已过截止”“未写截止日期”）、地点、来源，以及岗位原文是否已核实。**投递队列**筛选列出的岗位与 `queue list` 相同。**准备中**和**投递队列**两个视图可以按截止时间（默认）、匹配度或最新加入排序，也可以只看某一档匹配度，浏览器会记住这两项选择。按匹配度排序时与 `queue list` 顺序一致，只是浏览器中不按地点顺序排。被跳过的岗位显示在**已结束**中，并附跳过原因
+- **看板：** 线索卡片显示匹配度、按工作区时区显示的截止时间和剩余天数（或“已过截止”“未写截止日期”）、地点、来源，以及岗位原文是否已核实。**投递队列**筛选列出的岗位与 `queue list` 相同。**准备中**和**投递队列**两个视图可以按截止时间（默认）、匹配度或最新加入排序，也可以只看某一档匹配度，浏览器会记住这两项选择。按匹配度排序时与 `queue list` 顺序一致，只是浏览器中不按地点顺序排。被跳过的岗位显示在**已结束**中，并附跳过原因。**准备中**的每个待投岗位都有**投**和**不投**按钮，见[在看板上审核：投或不投](#在看板上审核投或不投)
 - **等待我投递：** 看板上“测评与面试准备”上方的区块列出没有跳过的线索和已准备材料的岗位，截止时间最近的排在前面，分为今天要投（2 天内截止，或刚过截止不到 1 天）、本周截止、稍后和未写截止日期，每行都有**打开官网**链接
 - **每日扫描（可选）：** 只有你在第 4 轮同意后才创建，而且总是单独的定时任务：另建一个 Codex heartbeat 或 Claude Code 定时任务，在 `pace.scanTime` 运行。它不能加入运行 `mail-sync` 和 `deadline-review` 的共享任务，那个任务固定在 20:00 和 20:15 运行，也不接受其他任务。`automation configure --task role-scan --enabled` 的时间取自 `pace.scanTime`，`automation register-external --task role-scan` 登记新任务自己的 ID。新用户配置时不会创建它，`doctor` 也不要求它
 
@@ -267,7 +268,7 @@ career-journal queue score --home ~/job-search
 
 用户说“开始投”后，Agent 按 [`career-journal-apply`](../.agents/skills/career-journal-apply/SKILL.zh-CN.md) Skill 执行：
 
-1. 取排在最前面、已核实的 N 个岗位（`pace.batchSize`，默认 5），去掉已经投过的
+1. 取排在最前面、已核实的 N 个岗位（`pace.batchSize`，默认 5），你在看板上点过**投**的排在最前，去掉已经投过的
 2. 每个岗位交给一个子 Agent。它自己新开一个浏览器标签页，按答案表填表，上传用户选定的简历，停在提交前
 3. 标签标题显示每个标签页需要什么：🔑待登录、🤖待验证、❓待回答、👆待点击、✅待提交。Agent 用一句话告诉用户每个标签页要做什么
 4. 答案表没有覆盖的必填题会带着选项转给用户；回答用 `profile answer` 保存，下次直接使用
@@ -349,9 +350,20 @@ career-journal setup --home ~/job-search --material-rules /path/to/personal-resu
 - `summary`：在 daily id 之前输出 `RECEIPT <摘要>`
 - `after`：回执写完后运行的一个 argv 数组，最多 120 秒；它的退出码不影响整次运行的退出码
 
+### 在看板上审核：投或不投
+
+**准备中**的每个待投岗位，不论匹配度高低，都会问「投不投这个岗位？」并给出两个按钮：
+
+- **投**：标记为同意投。你没动过的岗位同样算要投；点「投」只是让它在挑下一批投递时排在最前。标记为投期间，筛选规则不会把它撤下。
+- **不投**：可以先写一句原因（可选），再点**确认不投**，岗位就按你本人的决定撤下（等同于 `queue verify --result skip --actor user`）。岗位移到**已筛掉**，这次不投连同原因记为你的一条回答，下面的「建议」会从中学习。
+- **撤销**：收回任一选择。撤销不投会把岗位和它的审核状态原样恢复，这条回答也不再计入建议。
+- **我的审核**筛选（全部 / 待审核，带数量）可以只看你还没决定的岗位。
+
+按钮调用本地看板服务的 `POST /api/applications/<id>/review`，请求体为 `{"decision": "apply" | "skip" | "reset", "reason": "…"}`。命令行里，`queue list --approved [--json]` 列出点过「投」的岗位，`queue list --json` 的每一项都带 `userReview`。
+
 ### 建议：从你的回答中学到的规则
 
-你回答暂留岗位时（`review resolve --reason-code …`、`queue verify --actor user --reason-code …`），回答会被记录。`proposals list` 把反复出现的回答整理成建议；在你接受之前什么都不会改。
+你回答暂留岗位时（`review resolve --reason-code …`、`queue verify --actor user --reason-code …`），或在看板上点了**不投**，回答都会被记录；`review answers [--reason-code <code>] [--company <公司>] [--since <日期>] [--json]` 按时间倒序列出这些回答。`proposals list` 把反复出现的回答整理成建议；在你接受之前什么都不会改。
 
 - **事实**：你标为长期事实的回答（`--fact-id`、`--fact-statement`）成为待确认的事实，写入 `profile/facts.json`。
 - **公司排除**：同一公司不同岗位的跳过达到 `learning.proposalThreshold`（默认 3）次，原因都是 `company`，就成为写入 `profile/company-overrides.json` 的排除。预览是精确的：就是下一次每晚任务会结清的那些岗位。
@@ -366,6 +378,8 @@ career-journal proposals reject --id <id> --note "<原因>"
 ```
 
 预览列出两种复查范围：`targeted`（改动针对的岗位；其他岗位按你的选择保留原判定）和 `broad`（同样的文件改动下，现有的重排会重新判定的全部岗位），各自带预计的判定次数；`--recheck all` 会同时重查这两种范围（预览里的 `all` 数字）。事实建议还会列出引用这条事实的过去拒绝；只有加 `--reopen-settled`（看板上默认不勾选的“同时重查……”）才会重查它们，因为一条事实可能被几百个过去的拒绝引用。`accept` 会先备份（`<文件>.bak-<时间>-p<id>`）；预览或文件在展示后发生变化时退出码为 3，有扫描、审核运行、每晚任务或另一个接受在进行时为 75。被拒绝的建议要等到出现 `learning.reproposeAfterNew`（默认 3）条更新的同类回答后才会再次提出。回答记录功能之前的历史回答，只有设置 `learning.includeHistory: true` 才会计入。
+
+看板的**需要你决定**区块列出待处理的建议，显示它来自哪些回答、适用范围、改动内容，以及预览影响多少岗位。点**接受**会进入确认步骤，选择**只重查这些**（targeted）或全部重查，另有默认不勾选的「同时重查过去的拒绝」；点**拒绝**可以写一句备注（可选）。状态流向里的匹配度对比：某一档投递满 `learning.evidence.matureDays`（默认 21）天的申请少于 `learning.evidence.minApplications`（默认 20）份时标「样本少」，其中超过 `learning.evidence.maxAwaitingShare`（默认 0.6）还没有回音时标「多数还在等回复」；没有哪一档证据足够时，会写明现在还不足以据此改规则。
 
 ## 每日自动化
 

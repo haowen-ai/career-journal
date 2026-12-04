@@ -7,6 +7,7 @@ import { openHomeDatabase } from '../src/runtime/home.mjs';
 import { createApplication } from '../src/commands/application.mjs';
 import { recordEvent } from '../src/domain/events.mjs';
 import { archiveArtifact } from '../src/domain/artifacts.mjs';
+import { REVIEW_APPROVED_EVENT } from '../src/domain/role-review-state.mjs';
 
 function assertPreviewHome(value) {
   const home = path.resolve(value);
@@ -26,7 +27,7 @@ function parseArgs(argv) {
   return { home: assertPreviewHome(argv[index + 1]), locale };
 }
 
-export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
+export async function seedDashboardPreview(home, { locale = 'zh-CN', now = Date.now() } = {}) {
   home = assertPreviewHome(home);
   if (!['en', 'zh-CN'].includes(locale)) throw new Error('Preview locale must be en or zh-CN');
   await rm(home, { recursive: true, force: true });
@@ -80,6 +81,7 @@ export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
       closed: ['Application closed', '[Synthetic demo] Application did not advance'],
       submitted: ['Application submitted', '[Synthetic demo] Submission confirmed'],
       materials: ['Application materials ready', '[Synthetic demo] Resume and cover letter awaiting review'],
+      approved: ['Approved to apply', '[Synthetic demo] Apply pressed on the dashboard'],
     } : {
       interview: ['技术面试已安排', '[合成演示] 已记录 AI 应用团队面试时间'],
       offer: ['收到录用通知', '[合成演示] 已记录录用决定'],
@@ -89,6 +91,7 @@ export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
       closed: ['申请已结束', '[合成演示] 该申请未进入下一阶段'],
       submitted: ['申请已提交', '[合成演示] 已确认提交成功'],
       materials: ['申请材料已准备', '[合成演示] 简历与求职信等待审核'],
+      approved: ['已同意投', '[合成演示] 在看板上点了「投」'],
     };
 
     addEvent('Apple · Demo', 'demo-apple-interview', 'interview_scheduled', ...eventCopy.interview, '2026-09-18T15:10:00Z', 'interview');
@@ -132,6 +135,32 @@ export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
       }
     }
 
+    // Roles waiting in Preparing, so the role cards show the Apply / Skip review buttons. Deadlines are relative to
+    // the capture time so the days-left hints stay sensible. One role is already approved to show the decided state.
+    const day = 86_400_000;
+    const leads = [
+      { company: 'Netflix · Demo', role: 'Data Science Intern', externalId: 'DEMO-NFLX-101', fit: 'high', location: 'Los Gatos, CA', days: 2, approve: true },
+      { company: 'Adobe · Demo', role: 'AI Product Analyst Intern', externalId: 'DEMO-ADBE-102', fit: 'high', location: 'San Jose, CA', days: 6 },
+      { company: 'Salesforce · Demo', role: 'Business Strategy Intern', externalId: 'DEMO-CRM-103', fit: 'medium', location: 'New York, NY', days: 12 },
+      { company: 'Uber · Demo', role: 'Product Operations Intern', externalId: 'DEMO-UBER-104', fit: 'low', location: 'Chicago, IL', days: 25 },
+    ];
+    const fitNotes = locale === 'en'
+      ? { high: '[Synthetic demo] Matches your primary direction', medium: '[Synthetic demo] Related to a secondary direction', low: '[Synthetic demo] Loosely related' }
+      : { high: '[合成演示] 符合你的主要方向', medium: '[合成演示] 与次要方向相关', low: '[合成演示] 关系较弱' };
+    for (const [offset, item] of leads.entries()) {
+      const createdAt = new Date(now - (offset + 1) * day).toISOString();
+      const record = createApplication(context.db, {
+        company: item.company, role: item.role, externalId: item.externalId, status: 'lead', appliedAt: null,
+      }, createdAt);
+      context.db.prepare(`UPDATE applications SET fit=?, fit_note=?, location=?, source='synthetic-demo', deadline_at=?, verified_at=?
+        WHERE id=?`).run(item.fit, fitNotes[item.fit], item.location, new Date(now + item.days * day).toISOString(), createdAt, record.id);
+      if (item.approve) {
+        records.set(item.company, record);
+        addEvent(item.company, `demo-${item.externalId.toLowerCase()}-approved`, REVIEW_APPROVED_EVENT, ...eventCopy.approved,
+          new Date(now - 3_600_000).toISOString());
+      }
+    }
+
     await rm(sourceDir, { recursive: true, force: true });
     await mkdir(sourceDir, { recursive: true });
     for (const item of [
@@ -156,7 +185,7 @@ export async function seedDashboardPreview(home, { locale = 'zh-CN' } = {}) {
       });
     }
 
-    return { home, applications: applications.length + serial };
+    return { home, applications: applications.length + serial + leads.length };
   } finally {
     context.db.close();
     await rm(sourceDir, { recursive: true, force: true });

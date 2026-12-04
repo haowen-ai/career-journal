@@ -25,7 +25,7 @@
 
 1. 运行 `profile status --json`。第 1、2 轮必须已完成，`materials.resumePath` 必须指向可读文件。否则先通过 `career-journal` Skill 补问缺的资料；不得凭猜测的资料填表。
 2. 运行 `profile show --json`，读取 `pace.batchSize`（N，默认 5；用户在本次会话中约定的批次数量优先）、`search.locations`、`search.exclusions`、`candidate.degree`、`candidate.authorization` 和 `materials`。完整读取 `<home>/.career-journal/profile/answers.md`。
-3. 运行 `queue list --json`，取排在最前面的 N 个岗位。漏斗岗位由 `review run` 连同官网原文引用证据交付，沿用其资格和匹配度判断，不重新判定。只有 `verifiedAt` 为空的手工岗位仍按原流程阅读官网原文，检查学历层次、毕业时间、工作身份、是否明确不给转正、是否已关闭、截止日期和必答作文，再用 `queue verify --id <application> --result ok|skip --reason <原因> [--deadline <带时区的 ISO 时间>]` 记录。每个“不投”都必须写原因。
+3. 运行 `queue list --json`，取排在最前面的 N 个岗位，用户在看板上点过「投」的（`userReview: "approved"`）排在最前。用户没标记的岗位同样算要投；用户点了「不投」的岗位不在列表里。漏斗岗位由 `review run` 连同官网原文引用证据交付，沿用其资格和匹配度判断，不重新判定。只有 `verifiedAt` 为空的手工岗位仍按原流程阅读官网原文，检查学历层次、毕业时间、工作身份、是否明确不给转正、是否已关闭、截止日期和必答作文，再用 `queue verify --id <application> --result ok|skip --reason <原因> [--deadline <带时区的 ISO 时间>]` 记录。每个“不投”都必须写原因。
    - 因为“必备”条件不满足而不投时，要引用岗位原文中的那一行，并确认它位于必备部分（Required、Minimum、Basic qualifications），而不是 Preferred、Nice to have 或 Bonus 下面。候选人通过工作、实习、研究或项目经历满足的要求算作已满足，即使简历的措辞不同。要不时、以及每次简历更新后，对照当前简历复查这类“不投”，已不成立的重新打开。
 4. 每一批开始前、动浏览器之前先查重。运行 `application list --json`，把每个岗位与所有已处于 `applied` 或之后状态的申请逐一比对，不论它来自哪个来源：只有精确岗位编号（含招聘系统和公司范围）或岗位链接相同才按重复跳过。职位名相似不能导致不同岗位编号被跳过；只向用户报告为可能重复。两个扫描来源（例如官方职位板和 SimplifyJobs）找到的同一个岗位算同一个。扫描产生的重复记录用 `queue verify --id <重复记录> --result skip --reason "duplicate of <保留的申请 ID>"` 标记。
 5. 遵守公司规则。公司规定每人只能投一个岗位时，通过判断路由（启用 Jev 时用 Jev，否则由当前 Agent 判断）选最对口的一个，其余标记“不投”并写原因；没有用 Jev 时要注明。用户已经投过好几份的公司，在本批中排到没投过或投得少的公司后面。

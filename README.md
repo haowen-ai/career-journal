@@ -33,19 +33,19 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 
 ![English CAREER JOURNAL dashboard showing synthetic example applications](docs/assets/dashboard-preview.en.png)
 
-*Real browser capture with synthetic examples: the summary cards, where every submitted application went, and the fit filter (All / High / Medium / Low) with the "which fit level works better" comparison. Company names are illustrative and do not represent real applications, outcomes, affiliations, or endorsements. No personal data is included.*
+*Real browser capture with synthetic examples: the summary cards, where every submitted application went, and the fit filter (All / High / Medium / Low) with the "which fit level works better" comparison, and the Preparing list, where each waiting role has Apply / Skip buttons (one is already approved, with Undo). Company names are illustrative and do not represent real applications, outcomes, affiliations, or endorsements. No personal data is included.*
 
 ## What it does
 
 - Tracks each application, status change, deadline, interview, and next action
-- Keeps your job-search profile and form answers on your computer, never in the repository
 - Scans official job boards by your own criteria, verifies each posting, and queues roles by fit
 - Rates every role and every submitted application high, medium, or low fit against your profile, then shows which level actually leads to interviews; the fit filter defaults to All, so you can ignore it
+- Gives every role waiting on the dashboard an Apply / Skip choice: a role you do not skip still counts as one to apply to, Apply only puts it first in the next batch, and Undo takes either back
+- Learns from your answers, including why you skipped a role: repeated ones become suggested facts, company exclusions, or screening rules, and nothing changes until you accept one
 - Fills application forms in your own browser, including authorized typed e-signatures, and stops before submit: you sign in, enter codes, consent, review, and click submit yourself
 - Imports existing applications from a bounded mailbox review, files, spreadsheets, or a guided interview after the user confirms the proposed records
-- Discovers signed-in mail accounts, then reads the one or more accounts the user selects in read-only mode
-- Keeps generated drafts, verified files, and the exact submitted resume or cover letter distinct
-- Runs locally with SQLite and a browser dashboard at `http://career-journal.localhost:<port>`
+- Discovers signed-in mail accounts and reads only the ones the user selects, read-only; keeps generated drafts, verified files, and the exact submitted resume or cover letter distinct
+- Runs locally with SQLite and a browser dashboard at `http://career-journal.localhost:<port>`; your job-search profile and form answers stay on your computer, never in the repository
 
 ## How it works: what the AI does, where you step in
 

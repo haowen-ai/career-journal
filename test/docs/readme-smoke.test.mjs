@@ -200,7 +200,8 @@ test('English and Chinese landing pages use matching-language product previews',
     assert.equal(preview.readUInt32BE(20), manifest.height);
     assert.equal(manifest.locale, locale);
     assert.equal(manifest.fixture, 'synthetic-big-company-demo');
-    assert.deepEqual(manifest.companies, ['Apple · Demo', 'Google · Demo', 'Microsoft · Demo', 'NVIDIA · Demo', 'Amazon · Demo', 'Meta · Demo', 'Tesla · Demo']);
+    assert.deepEqual(manifest.companies, ['Apple · Demo', 'Google · Demo', 'Microsoft · Demo', 'NVIDIA · Demo', 'Amazon · Demo', 'Meta · Demo', 'Tesla · Demo',
+      'Netflix · Demo', 'Adobe · Demo', 'Salesforce · Demo', 'Uber · Demo']);
   }
   assert.match(english, /synthetic examples/i);
   assert.match(english, /do not represent real applications, outcomes, affiliations, or endorsements/i);

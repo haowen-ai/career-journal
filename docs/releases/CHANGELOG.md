@@ -6,7 +6,7 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ## [3.0.0] - 2026-12-03
 
-Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several repository paths moved. Commands, data and nightly behaviour of a 2.x `.career-journal/` workspace are otherwise unchanged.
+Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several repository paths moved. Commands, data and nightly behaviour of a 2.x `.career-journal/` workspace are otherwise unchanged. It also adds the learning loop and the dashboard's Apply / Skip review.
 
 ### Added
 
@@ -19,6 +19,15 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 - `review fit-backfill [--apply] [--limit] [--concurrency]` rates every submitted application that has no fit level (from the stored posting, the job-board description, the live page, or the title), writing only fit and fit_note; it exits 2 if any stay unrated.
 - `scripts/check-release.mjs` checks tracked files against a maintainer's local private-term list (`CAREER_JOURNAL_PRIVATE_TERMS`), which never enters the repository.
 - README: a flowchart of what the AI does each night and where the person steps in, and new dashboard previews.
+- Apply / Skip on every role waiting in Preparing on the dashboard. A role you do not skip still counts as one to apply to; **Apply** only puts it at the front when the next apply batch is picked, and keeps screening rules from withdrawing it while it is approved. **Skip** takes an optional reason and is your own skip (as `queue verify --result skip --actor user`); the role moves to Screened out and the reason is recorded as an answer for the learning loop. **Undo** takes either back, and undoing a skip restores the role and its review exactly. A **To review** filter with a count shows the roles not decided yet. The buttons call `POST /api/applications/:id/review` (`decision` `apply`, `skip` or `reset`, optional `reason`).
+- `queue list --approved` lists only the roles you marked Apply, and each `queue list --json` item carries `userReview` (`"approved"` or `null`).
+- The learning loop. Migration 014 adds a log of your answers (held roles answered with `review resolve` or `queue verify --actor user`, and dashboard skips) and a proposals table; `review answers` lists the answers. Repeated answers become proposals: a fact for `facts.json`, a company exclusion after `learning.proposalThreshold` (default 3) skips at one company, or a screening rule scoped to what every example shares. Nothing changes until you accept one.
+- `career-journal proposals list|show|draft|accept|reject`. `show` gives the examples, scope, change and a preview with its hash; `accept --preview-hash <hash> --recheck targeted|all [--reopen-settled]` backs up the file first, refuses (exit 3) when the preview or file changed since it was shown, and waits its turn (exit 75) while a scan, review run, the nightly or another accept is running. A targeted re-check judges only the roles the change is about; past rejections that cite an accepted fact are reopened only with `--reopen-settled`. A rejected proposal comes back only after `learning.reproposeAfterNew` (default 3) newer matching answers.
+- Dashboard **Needs your decision**: pending proposals with their examples, scope, change and affected roles; Accept asks you to choose the re-check (and offers an unchecked box to re-check past rejections), Reject takes an optional note.
+- The fit comparison tags a fit level **Small sample** or **Mostly awaiting a reply** and says when there is not enough evidence to change rules yet; thresholds under `config.json` `learning.evidence` (`matureDays` 21, `minApplications` 20, `maxAwaitingShare` 0.6).
+- `config.json` `learning`: `proposalThreshold`, `reproposeAfterNew`, `includeHistory` (`false`: answers from before the answer log do not count) and `evidence`. An unknown key or a bad value stops the command with the key's name.
+- `review-policy.json` `companySize.timeoutMs` (default 120000) and `companySize.failureStreak` (default 3) for company-size lookups.
+- The scan receipt reports scan time per site group (Workday and other) under `throughput.groups`.
 
 ### Changed
 
@@ -28,6 +37,11 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 - `package.json` is the only version source; `check-release` requires `package.json`, `package-lock.json` and the changelog heading to agree.
 - Tests are grouped by area (`test/funnel`, `test/review`, `test/scan`, `test/retention`, …); shared helpers moved from `test-utils/` to `test/support/`.
 - `scripts/upgrade-smoke.sh` now upgrades from a supported 2.x release and refuses older sources.
+- `daily run` starts the read-only mail search first and runs it alongside scan, review and fit-backfill; the stage is still recorded in the usual order.
+- A company-size lookup has its own time limit and failure streak instead of the judge's, and retries once after a timeout.
+- A process that times out now names its command and keeps the last 4 KB of its output and error output, with passwords, tokens and cookie headers removed, so a hung call can be diagnosed from the receipt.
+- Scan ingest is much faster: company keys, title words and database statements are reused instead of rebuilt for every row.
+- `prune` is much faster: migration 013 indexes sightings by observation, and old observations are found without scanning every sighting per candidate. The same rows are deleted.
 
 ### Removed
 
@@ -42,6 +56,9 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 - A location-exempt brand's US posting that states no work term is no longer rejected as outside the area: the model decides whether it is a role in the exempt window (summer). `review rejudge --code outside_area --exempt-term` re-queues the rejections settled before this fix.
 - The scan counts "Graduate Associate", "Trainee" and a season and year in the title ("Spring 2027") as student signals, except in full-time, new-grad, entry-level or experienced titles.
 - A `submitted` event can now move a `withdrawn` application to `applied` when the withdrawal came from review or dedupe, not from the user; the old skip reason is cleared. A user's own withdrawal stays withdrawn unless `event add --reopen-user-withdrawal` is given. Both `submitted` and `application_submitted` count.
+- A company-size lookup that keeps failing no longer stops the whole review: companies it could not size stay unknown and their roles wait for the next run, while every role whose company size is known is still judged.
+- `review rejudge` skips postings that were only ever seen unlisted (reported as `unlisted_only`) instead of reopening rows no run would pick up; a later listing still reopens them.
+- The receipt's "eligible 0 two runs in a row" warning needs judged roles in both runs and compares with the previous nightly of the same `--tag`.
 
 ### Security
 
@@ -50,7 +67,7 @@ Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several r
 ### Upgrading from 2.x
 
 1. With the 2.x checkout, create a backup: `career-journal backup create --home <home> --output <backup-dir>`.
-2. Check out `v3.0.0`, run `npm ci`, then `node bin/career-journal.mjs update --check` and `node bin/career-journal.mjs migrate --home <home> --dry-run`. A 2.2.0 workspace is at schema version 5 and is brought to 12; apply with `migrate --home <home> --apply`. Applications, events, artifacts, provider references and `career-journal-*` automation IDs are kept.
+2. Check out `v3.0.0`, run `npm ci`, then `node bin/career-journal.mjs update --check` and `node bin/career-journal.mjs migrate --home <home> --dry-run`. A 2.2.0 workspace is at schema version 5 and is brought to 14; apply with `migrate --home <home> --apply`. Applications, events, artifacts, provider references and `career-journal-*` automation IDs are kept.
 3. Replace calls to `./career-journal`, `career-journal.cmd` or `jobops` with `node bin/career-journal.mjs` (scheduled jobs that already call `bin/career-journal.mjs` by absolute path need no change). If you used `npm link`, run it again so the old `jobops` link is dropped.
 4. Anything that read `VERSION` should read `version` from `package.json`. Links to the root changelog, notices or `LICENSES/` now point into `docs/releases/` and `docs/legal/`.
 5. A workspace still in `.jobops/` (created by v0.1.0-alpha.5 or earlier and never moved) cannot be opened by 3.0; keep 2.2.0 for it. 3.0 reports it and creates nothing beside it.

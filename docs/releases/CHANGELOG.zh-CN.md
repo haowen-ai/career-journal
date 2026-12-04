@@ -6,7 +6,7 @@
 
 ## [3.0.0] - 2026-12-03
 
-不兼容更新：删除了为 1.0 之前版本保留的 `jobops` 兼容层，仓库中若干路径也有调整。2.x `.career-journal/` 工作区的命令、数据和每晚运行行为不变。
+不兼容更新：删除了为 1.0 之前版本保留的 `jobops` 兼容层，仓库中若干路径也有调整。2.x `.career-journal/` 工作区的命令、数据和每晚运行行为不变。本版本还新增了学习回路和看板上的「投 / 不投」审核。
 
 ### 新增
 
@@ -19,6 +19,15 @@
 - `review fit-backfill [--apply] [--limit] [--concurrency]`：给所有没有匹配度的已投申请补评（依次用已存岗位页、招聘平台描述、在线岗位页或标题），只写 fit 和 fit_note；仍有未评时退出码为 2。
 - `scripts/check-release.mjs` 会按维护者本机的私人词清单（`CAREER_JOURNAL_PRIVATE_TERMS`）检查入库文件，清单本身不进仓库。
 - README：新增 AI 每晚做什么、人在哪一步参与的流程图，以及新的看板截图。
+- 看板「准备中」的每个待投岗位都有「投 / 不投」按钮。没点不投的岗位默认照样要投；点**投**只是让它在挑下一批投递时排在最前，并且标记为投期间筛选规则不会把它撤下。**不投**可以写一句原因（可选），算你本人不投（等同于 `queue verify --result skip --actor user`）；岗位移到「已筛掉」，原因记为一条回答，供学习回路使用。**撤销**收回任一选择，撤销不投会把岗位和审核状态原样恢复。新增**待审核**筛选（带数量），只看还没决定的岗位。按钮调用 `POST /api/applications/:id/review`（`decision` 为 `apply`、`skip` 或 `reset`，`reason` 可选）。
+- `queue list --approved` 只列出你点过「投」的岗位；`queue list --json` 的每一项都带 `userReview`（`"approved"` 或 `null`）。
+- 学习回路。迁移 014 新增你的回答记录（用 `review resolve` 或 `queue verify --actor user` 回答的暂留岗位，以及看板上的不投）和建议表；`review answers` 列出这些回答。反复出现的回答会变成建议：写入 `facts.json` 的事实；同一公司跳过达到 `learning.proposalThreshold`（默认 3）次后的公司排除；或范围限定在所有例子共有属性上的筛选规则。你接受之前什么都不改。
+- `career-journal proposals list|show|draft|accept|reject`。`show` 给出例子、范围、改动和带哈希的预览；`accept --preview-hash <hash> --recheck targeted|all [--reopen-settled]` 先备份文件，预览或文件在展示后有变化时拒绝（退出码 3），有扫描、审核运行、每晚任务或另一个接受在进行时等待（退出码 75）。targeted 只重新判断改动针对的岗位；引用被接受事实的过去拒绝，只有加 `--reopen-settled` 才会重新打开。被拒绝的建议要等出现 `learning.reproposeAfterNew`（默认 3）条更新的同类回答后才会再次提出。
+- 看板新增**需要你决定**：列出待处理的建议及其例子、范围、改动和影响的岗位；接受时要选择重查范围（另有默认不勾选的「同时重查过去的拒绝」），拒绝时可写备注。
+- 匹配度对比会给某一档标「样本少」或「多数还在等回复」，证据不足时写明还不足以据此改规则；阈值在 `config.json` 的 `learning.evidence`（`matureDays` 21、`minApplications` 20、`maxAwaitingShare` 0.6）。
+- `config.json` 的 `learning`：`proposalThreshold`、`reproposeAfterNew`、`includeHistory`（`false`：回答记录功能之前的回答不计入）和 `evidence`。未知字段或错误取值会让命令停下并指出字段名。
+- `review-policy.json` 的 `companySize.timeoutMs`（默认 120000）和 `companySize.failureStreak`（默认 3），用于公司规模查询。
+- 扫描回执在 `throughput.groups` 下按站点分组（Workday 和其他）报告扫描用时。
 
 ### 变更
 
@@ -28,6 +37,11 @@
 - 版本号只来自 `package.json`；`check-release` 要求 `package.json`、`package-lock.json` 和更新记录标题一致。
 - 测试按功能分组（`test/funnel`、`test/review`、`test/scan`、`test/retention` 等）；共用工具从 `test-utils/` 移到 `test/support/`。
 - `scripts/upgrade-smoke.sh` 改为从受支持的 2.x 版本升级，不再接受更早的起点。
+- `daily run` 先启动只读邮件检索，并与扫描、审核和补评匹配度同时进行；回执里这一步仍按原来的顺序记录。
+- 公司规模查询有自己的超时和连续失败上限，不再沿用判定的设置；超时后重试一次。
+- 进程超时时会写明是哪个命令，并保留输出和错误输出的最后 4 KB（已去掉密码、令牌和 cookie 头），可以从回执里排查卡住的调用。
+- 扫描入库快了很多：公司键、标题分词和数据库语句会复用，不再每行重建。
+- `prune` 快了很多：迁移 013 为 sighting 按 observation 建索引，查找旧 observation 时不再为每个候选扫描全部 sighting。删除的行与以前相同。
 
 ### 移除
 
@@ -42,6 +56,9 @@
 - 不限地区品牌的美国岗位如果没写工作学期，不再按地区不符拒绝：由模型判断它是否属于豁免的学期（暑期）。修复前已结案的，用 `review rejudge --code outside_area --exempt-term` 重新排队。
 - 扫描把标题里的 "Graduate Associate"、"Trainee" 和学期加年份（如 "Spring 2027"）算作学生岗位信号；标题写了全职、应届（new grad）、入门级或有经验要求的除外。
 - 审阅或去重撤回的申请（不是用户自己撤回的），记一条 `submitted` 事件即可从 `withdrawn` 改回 `applied`，并清掉原跳过原因。用户自己撤回的仍保持撤回，除非 `event add` 加 `--reopen-user-withdrawal`。`submitted` 与 `application_submitted` 两种事件类型都算。
+- 公司规模查询连续失败不再让整个审核停下：查不到规模的公司保持未知，它们的岗位等下次运行，已知公司规模的岗位照常判定。
+- `review rejudge` 跳过只以未上架状态出现过的岗位（记为 `unlisted_only`），不再重新打开没有任何运行会处理的记录；之后重新上架时仍会重新打开。
+- 回执里「连续两次可投为 0」的提醒要求两次运行都判定过岗位，并且只和同一 `--tag` 的上一次每晚任务比较。
 
 ### 安全
 
@@ -50,7 +67,7 @@
 ### 从 2.x 升级
 
 1. 用 2.x 的仓库先创建备份：`career-journal backup create --home <数据目录> --output <备份目录>`。
-2. 切换到 `v3.0.0`，运行 `npm ci`，再运行 `node bin/career-journal.mjs update --check` 和 `node bin/career-journal.mjs migrate --home <数据目录> --dry-run`。2.2.0 的工作区处于结构版本 5，会升级到 12；用 `migrate --home <数据目录> --apply` 执行。申请、事件、材料、服务引用和 `career-journal-*` 自动任务 ID 都会保留。
+2. 切换到 `v3.0.0`，运行 `npm ci`，再运行 `node bin/career-journal.mjs update --check` 和 `node bin/career-journal.mjs migrate --home <数据目录> --dry-run`。2.2.0 的工作区处于结构版本 5，会升级到 14；用 `migrate --home <数据目录> --apply` 执行。申请、事件、材料、服务引用和 `career-journal-*` 自动任务 ID 都会保留。
 3. 把调用 `./career-journal`、`career-journal.cmd` 或 `jobops` 的地方改成 `node bin/career-journal.mjs`（已经用绝对路径调用 `bin/career-journal.mjs` 的定时任务不用改）。用过 `npm link` 的，再运行一次，旧的 `jobops` 链接会被去掉。
 4. 读取 `VERSION` 的地方改为读 `package.json` 里的 `version`。指向根目录更新记录、第三方声明或 `LICENSES/` 的链接现在指向 `docs/releases/` 和 `docs/legal/`。
 5. 仍在 `.jobops/` 里的工作区（v0.1.0-alpha.5 或更早版本创建且从未迁移）无法用 3.0 打开，请继续用 2.2.0。3.0 会报告该情况，不会在旁边新建任何东西。

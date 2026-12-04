@@ -7,11 +7,15 @@
     "NVIDIA · Demo",
     "Amazon · Demo",
     "Meta · Demo",
-    "Tesla · Demo"
+    "Tesla · Demo",
+    "Netflix · Demo",
+    "Adobe · Demo",
+    "Salesforce · Demo",
+    "Uber · Demo"
   ],
   "width": 1400,
-  "height": 1497,
-  "sha256": "203d2bb7e945231522072e50dc6363f3486bf2247ef91426941accb735c095cf",
+  "height": 3262,
+  "sha256": "0538bcc22d5020a8012d06774b842ce6d6113b5db41269739f0fed8ca256dc2b",
   "locale": "zh-CN",
   "history": {
     "fictional": true,
@@ -21,5 +25,6 @@
       "medium": 22,
       "low": 20
     }
-  }
+  },
+  "view": "Preparing filter; roles waiting for Apply / Skip review"
 }
