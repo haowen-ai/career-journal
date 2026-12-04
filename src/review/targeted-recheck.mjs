@@ -138,7 +138,10 @@ export function applyTargetedRecheck(db, options) {
         continue;
       }
       // Kept by the user's choice: only a row recorded exactly at the pre-accept state is rebased.
-      const inputsMatch = stored.inputs && same(stored.inputs.facts, before.state.facts) && stored.inputs.rules === before.state.rules;
+      // Every recorded part must equal the pre-accept state (facts, rules, policy, screening, provenance, resume,
+      // windowsAreas, code, jev, formatVersion): a row stale on any of them (e.g. older decide code) is left alone.
+      const inputsMatch = Boolean(stored.inputs) && [...new Set([...Object.keys(before.state), ...Object.keys(stored.inputs)])]
+        .every((key) => same(stored.inputs[key], before.state[key]));
       const tiersMatch = tiersOf(stored).every((parts) => KEYS.every((key) => !changed[key] || effective(stored, key, parts[key]) === before[key]));
       if (stored.invalidated || !inputsMatch || !tiersMatch) { report.alreadyStale.push(id); continue; }
       kept.push(id);
