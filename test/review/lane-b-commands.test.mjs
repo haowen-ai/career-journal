@@ -74,6 +74,22 @@ test('[B13b] rejudge --posting moves an open exploration-lane row to the normal 
   assert.deepEqual([reviewOf(db, 'p-x').state, reviewOf(db, 'p-x').lane], ['due', 'new']);
 });
 
+test('rejudge skips a posting only ever seen unlisted: no run would schedule it, so it would sit due forever (field 2026-11-17)', () => {
+  const db = freshDb();
+  const observe = (id, listed) => db.prepare(`INSERT INTO observations (id,posting_id,source,source_id,partition,first_run_id,observed_at,fields_json,completeness_json,listed,content_hash)
+    VALUES (?,?,'simplify',?,'simplify:1','scan-1',?,'{}','{}',?,?)`).run(`o-${id}-${listed}`, id, `s-${id}`, T0, listed, `h-${id}-${listed}`);
+  settled(db, 'p-gone', { decision: 'dropped', code: 'company_excluded', snapshot: false }); observe('p-gone', 0);
+  db.prepare("UPDATE postings SET listed=0 WHERE id='p-gone'").run();
+  settled(db, 'p-back', { decision: 'dropped', code: 'company_excluded', snapshot: false }); observe('p-back', 0); observe('p-back', 1);
+  settled(db, 'p-none', { decision: 'dropped', code: 'company_excluded', snapshot: false });
+  const byPosting = rejudgeReviews(db, { postings: ['p-gone', 'p-back', 'p-none'], now: at(1), apply: true });
+  assert.deepEqual([byPosting.requeued, byPosting.skipped], [2, { unlisted_only: 1 }]);
+  assert.deepEqual([reviewOf(db, 'p-gone').state, reviewOf(db, 'p-gone').code], ['done', 'company_excluded']);
+  assert.equal(reopenAuthorizationOf(reviewOf(db, 'p-gone')), null);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM review_log WHERE posting_id='p-gone'").get().n, 0);
+  assert.deepEqual(rejudgeReviews(db, { codes: ['company_excluded'], now: at(1) }).skipped, { unlisted_only: 1 }, 'every selector');
+});
+
 test('[B2] a rejudged review is judged afresh (cached judgments are not replayed) and the authorization is consumed', async () => {
   const db = freshDb();
   insertPosting(db, { id: 'p-r', url: urlOf('p-r'), title: snapshotTitle(SNAPSHOTS.undergradOnly) });

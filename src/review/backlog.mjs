@@ -66,6 +66,10 @@ export function rejudgeReviews(db, { codes = null, leads = false, postings = nul
   const report = { dryRun: !apply, selector: selectors[0], selected: 0, byCode: {}, skipped: {}, requeued: 0 };
   if (postings) for (const id of postings) if (!rows.some((row) => row.posting_id === id)) bump(report.skipped, 'unknown_posting');
   const wanted = company ? companyKey(company, companyAliases) : null;
+  // The worker never schedules a posting whose every observation is unlisted (worker.mjs unlistedOnly), so a
+  // reopened one would sit due forever: it is skipped here. A later listing reopens it through the scan (relist).
+  const listedMax = db.prepare('SELECT MAX(listed) listed FROM observations WHERE posting_id=?');
+  const unlistedOnly = (id) => listedMax.get(id)?.listed === 0;
   const chosen = [];
   for (const row of rows) {
     if (wanted && companyKey(row.company, companyAliases) !== wanted) continue;
@@ -76,6 +80,7 @@ export function rejudgeReviews(db, { codes = null, leads = false, postings = nul
     const backingOff = retryNow && row.state === 'due';
     const skip = ownershipClass({ ...row, now_iso: now }) ?? (postings && !['done', 'held'].includes(row.state) && !exploring && !backingOff ? 'already_open' : null);
     if (skip) { bump(report.skipped, skip); continue; }
+    if (unlistedOnly(row.posting_id)) { bump(report.skipped, 'unlisted_only'); continue; }
     if (reviewable && !reviewable(row.posting_id)) { bump(report.skipped, 'still_dropped'); continue; }
     if (filter && !filter(row)) { bump(report.skipped, 'not_selected_by_filter'); continue; }
     chosen.push(row);
