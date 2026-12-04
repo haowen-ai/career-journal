@@ -6,6 +6,14 @@ export const CONFIG_SCHEMA_VERSION = 1;
 // at a fully known page older than the list's watermark minus marginHours (apple: the verified US whole board only, plan v5).
 export const DEFAULT_INCREMENTAL = Object.freeze({ enabled: true, earlyStop: Object.freeze({ providers: Object.freeze(['oraclecloud', 'taleo', 'apple']), marginHours: 72 }) });
 
+// The learning loop (plan loop-1203), config.json `learning`. proposalThreshold: distinct postings with the same skip
+// reason before a rule is proposed; reproposeAfterNew: newer matching answers needed after a rejection; includeHistory:
+// whether answers recorded before the answer log existed count; evidence: when fit outcomes are enough to change rules.
+export const DEFAULT_LEARNING = Object.freeze({
+  proposalThreshold: 3, reproposeAfterNew: 3, includeHistory: false,
+  evidence: Object.freeze({ matureDays: 21, minApplications: 20, maxAwaitingShare: 0.6 }),
+});
+
 export function defaultConfig(now = new Date().toISOString(), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC') {
   return {
     schemaVersion: CONFIG_SCHEMA_VERSION,
@@ -28,6 +36,7 @@ export function defaultConfig(now = new Date().toISOString(), timezone = Intl.Da
     scan: { incremental: { enabled: DEFAULT_INCREMENTAL.enabled, earlyStop: { providers: [...DEFAULT_INCREMENTAL.earlyStop.providers], marginHours: DEFAULT_INCREMENTAL.earlyStop.marginHours } } },
     materials: { ruleFiles: [] },
     automation: { setupState: 'not-configured' },
+    learning: { ...DEFAULT_LEARNING, evidence: { ...DEFAULT_LEARNING.evidence } },
   };
 }
 

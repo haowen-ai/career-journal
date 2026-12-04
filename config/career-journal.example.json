@@ -57,5 +57,15 @@
     "notifyTitle": "",
     "summary": true,
     "after": []
+  },
+  "learning": {
+    "proposalThreshold": 3,
+    "reproposeAfterNew": 3,
+    "includeHistory": false,
+    "evidence": {
+      "matureDays": 21,
+      "minApplications": 20,
+      "maxAwaitingShare": 0.6
+    }
   }
 }
