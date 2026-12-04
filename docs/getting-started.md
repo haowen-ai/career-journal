@@ -360,7 +360,7 @@ Mail comes from `mail` in `review-policy.json`:
 When you answer a held role (`review resolve --reason-code …`, `queue verify --actor user --reason-code …`), the answer is logged. `proposals list` turns recurring answers into proposals; nothing changes until you accept one.
 
 - **Fact**: an answer you marked as a lasting fact (`--fact-id`, `--fact-statement`) becomes a pending fact for `profile/facts.json`.
-- **Company exclusion**: `learning.proposalThreshold` (default 3) skips of different roles at one company, all with reason `company` and nothing else in common, become an exclusion for `profile/company-overrides.json`. The preview is exact: the rows the next nightly settles.
+- **Company exclusion**: `learning.proposalThreshold` (default 3) skips of different roles at one company, all with reason `company`, become an exclusion for `profile/company-overrides.json`. The preview is exact: the rows the next nightly settles.
 - **Screening rule**: other recurring skips become a rule for `profile/screening-rules.md`, scoped to what every example shares. The Agent writes only the sentence; the CLI writes the scope header.
 
 ```bash

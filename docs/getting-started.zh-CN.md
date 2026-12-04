@@ -354,7 +354,7 @@ career-journal setup --home ~/job-search --material-rules /path/to/personal-resu
 你回答暂留岗位时（`review resolve --reason-code …`、`queue verify --actor user --reason-code …`），回答会被记录。`proposals list` 把反复出现的回答整理成建议；在你接受之前什么都不会改。
 
 - **事实**：你标为长期事实的回答（`--fact-id`、`--fact-statement`）成为待确认的事实，写入 `profile/facts.json`。
-- **公司排除**：同一公司不同岗位的跳过达到 `learning.proposalThreshold`（默认 3）次，原因都是 `company` 且没有其他共同点，就成为写入 `profile/company-overrides.json` 的排除。预览是精确的：就是下一次每晚任务会结清的那些岗位。
+- **公司排除**：同一公司不同岗位的跳过达到 `learning.proposalThreshold`（默认 3）次，原因都是 `company`，就成为写入 `profile/company-overrides.json` 的排除。预览是精确的：就是下一次每晚任务会结清的那些岗位。
 - **筛选规则**：其他反复出现的跳过成为写入 `profile/screening-rules.md` 的规则，范围是所有例子共有的属性。Agent 只写那句话，范围标头由 CLI 写入。
 
 ```bash

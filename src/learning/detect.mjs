@@ -11,8 +11,8 @@ import { answersByIds, evidenceKey, newProposalId, SCOPE_KEYS } from './proposal
 //  - Preference (skips only), keys in order (reason, company), (reason, office places), (reason, hold code): at least
 //    proposalThreshold distinct postings, every answer a skip. A posting already counted under an earlier key's
 //    proposal is not counted again.
-//  - Scope is the intersection of what every example shares, computed here; exactly {reason company, company} is a
-//    company exclusion, anything else a screening rule whose sentence the host agent drafts within that scope.
+//  - Scope is the intersection of what every example shares, computed here; when every example gives reason company at
+//    one company the scope is that company alone and the proposal is a company exclusion, anything else a screening rule whose sentence the host agent drafts within that scope.
 //  - Rejection memory: the same evidence is never proposed twice; after a rejection of a group, it is proposed again
 //    only after reproposeAfterNew newer matching answers.
 
@@ -149,7 +149,11 @@ export function detectProposals(db, { settings, aliases = {}, now }) {
           else result.skipped.push({ groupKey, reason: 'below_threshold', postings: postings.size });
           continue;
         }
-        const scope = sharedScope(examples, aliases);
+        const shared = sharedScope(examples, aliases);
+        // A company reason is about the company itself: when every example gives it at one company, the hold code,
+        // places and function the examples happen to share are incidental (owner decision 2026-12-03). The user
+        // still sees the exact preview and confirms.
+        const scope = shared.reason_code === 'company' && shared.company ? { company: shared.company, reason_code: 'company' } : shared;
         const exclusion = isCompanyExclusion(scope);
         const proposed = consider({ kind: exclusion ? 'company_exclusion' : 'screening_rule', groupKey, examples, scope,
           payload: exclusion ? { excludedCompanies: [scope.company] } : null, draftedBy: 'deterministic' });

@@ -84,13 +84,25 @@ test('one company, two places, reason location -> a screening rule scoped to com
   assert.ok(all.every((proposal) => proposal.kind !== 'company_exclusion'));
 });
 
-test('a company skip whose examples also share a hold code is a screening rule (scope never wider than the examples)', () => {
+test('company skips at one company that also share hold code, place and function -> a company exclusion (the rest is incidental)', () => {
   const db = freshDb();
-  for (const loc of ['a', 'b', 'c']) answer(db, { company: 'Acme Robotics', locationKey: loc, holdCode: 'browser_review' });
+  for (let i = 0; i < 3; i += 1) answer(db, { company: 'Acme Robotics', locationKey: 'austin, tx', holdCode: 'browser_review', functionValue: 'analytics' });
   detect(db);
   const [item] = proposals(db);
-  assert.equal(item.kind, 'screening_rule');
-  assert.equal(item.scope.hold_code, 'browser_review');
+  assert.equal(item.kind, 'company_exclusion');
+  assert.deepEqual(item.scope, { company: 'Acme Robotics', location_key: null, reason_code: 'company', hold_code: null, function_value: null });
+  assert.deepEqual(item.payload, { excludedCompanies: ['Acme Robotics'] });
+});
+
+test('mixed reasons at one company are never an exclusion', () => {
+  const db = freshDb();
+  answer(db, { company: 'Acme Robotics', holdCode: 'browser_review', reasonCode: 'company', locationKey: 'a' });
+  answer(db, { company: 'Acme Robotics', holdCode: 'browser_review', reasonCode: 'company', locationKey: 'b' });
+  answer(db, { company: 'Acme Robotics', holdCode: 'browser_review', reasonCode: 'other', locationKey: 'c' });
+  detect(db, { proposalThreshold: 2 });
+  assert.ok(proposals(db).every((item) => item.kind !== 'company_exclusion' || item.examples.every((example) => example.reasonCode === 'company')));
+  const hold = proposals(db).find((item) => item.groupKey.startsWith('pref:other'));
+  assert.equal(hold, undefined, 'one other-reason answer is below the threshold');
 });
 
 test('history answers are ignored unless includeHistory; a rule_voided answer never counts', () => {
