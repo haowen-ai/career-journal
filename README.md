@@ -6,7 +6,7 @@ Job hunting is hard, and much of it is out of your hands. Not getting an offer o
 
 ## Why it exists
 
-![Job-search funnel: of all postings seen, about 7% pass rule filters and about 0.3% fit; agents then fill 10 forms in about 5 minutes](docs/assets/funnel.en.svg)
+![Job-search funnel: of all postings seen, about 7% pass rule filters and about 0.3% fit; agents then fill 10 forms in about 5 minutes](docs/assets/funnel-v2.en.svg)
 
 In one person's search, roughly 3 in every 1,000 postings were worth applying to (a rough estimate; your criteria and numbers will differ). You cannot change the bottom of the funnel, but you can make the top much wider and spend your own time only on what fits.
 
