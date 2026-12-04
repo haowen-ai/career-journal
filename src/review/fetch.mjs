@@ -10,7 +10,7 @@ export function commandFetcher({ argv, timeoutMs, maxBytes = 2_000_000, runImpl 
     const timer = setTimeout(() => { failure = 'timeout'; controller.abort(); }, timeoutMs);
     const execute = runImpl ?? executeCareerOpsProcess;
     try {
-      const execution = Promise.resolve().then(() => execute({ command: argv[0], args: argv.slice(1), argv, stdin: JSON.stringify(request), signal: controller.signal, timeoutMs, maxBytes }));
+      const execution = Promise.resolve().then(() => execute({ command: argv[0], args: argv.slice(1), argv, stdin: JSON.stringify(request), signal: controller.signal, timeoutMs, maxBytes, label: 'fetch command' }));
       let result;
       if (runImpl) result = await Promise.race([execution, new Promise((resolve) => controller.signal.addEventListener('abort', () => resolve(null), { once: true }))]);
       else result = await execution;

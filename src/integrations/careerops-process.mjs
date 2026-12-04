@@ -1,11 +1,17 @@
 import { spawn } from 'node:child_process';
+import { redact } from '../runtime/redact.mjs';
 
 export const MAX_RAW_SCAN_BYTES = 200_000_000;
 
 const active = new Set();
+// How much of each stream a timeout keeps for diagnosis (the end of the output, redacted).
+export const TIMEOUT_TAIL_CHARS = 4096;
 
 // Each wrapper owns its child's group. Bridge signal handlers also stop nested groups.
-export function executeCareerOpsProcess({ command, args, cwd, env, stdin, timeoutMs, maxBytes = 50_000_000, signal, onStdout, onStderr, onLimit }) {
+// `label` names the process in a timeout message (default "CareerOps request"; other callers name their command, such
+// as "codex exec"). A timeout (code PROCESS_TIMEOUT) keeps the last TIMEOUT_TAIL_CHARS of stdout and stderr, redacted,
+// as error.stdoutTail / error.stderrTail and at the end of its message, so a hang can be diagnosed afterwards.
+export function executeCareerOpsProcess({ command, args, cwd, env, stdin, timeoutMs, maxBytes = 50_000_000, signal, onStdout, onStderr, onLimit, label = 'CareerOps request' }) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: process.platform !== 'win32',
       stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -43,7 +49,14 @@ export function executeCareerOpsProcess({ command, args, cwd, env, stdin, timeou
     const handle = { stop };
     const onAbort = () => stop('Process cancelled');
     active.add(handle);
-    if (timeoutMs != null) timer = setTimeout(() => stop(`CareerOps request timed out after ${timeoutMs}ms`, 400, 'PROCESS_TIMEOUT'), timeoutMs);
+    const timedOut = () => {
+      const stdoutTail = redact(stdout.slice(-TIMEOUT_TAIL_CHARS));
+      const stderrTail = redact(stderr.slice(-TIMEOUT_TAIL_CHARS));
+      const tails = [[stderrTail, 'stderr'], [stdoutTail, 'stdout']].filter(([text]) => text.trim()).map(([text, name]) => `; ${name} tail: ${text.trim()}`).join('');
+      stop(`${label} timed out after ${timeoutMs}ms${tails}`, 400, 'PROCESS_TIMEOUT');
+      Object.assign(failure, { stdoutTail, stderrTail });
+    };
+    if (timeoutMs != null) timer = setTimeout(timedOut, timeoutMs);
     const append = (chunk, stream) => {
       bytes += Buffer.byteLength(chunk);
       if (bytes > maxBytes) { stop('CareerOps output exceeds byte limit', 400, 'PROCESS_TOO_LARGE'); onLimit?.(); return; }

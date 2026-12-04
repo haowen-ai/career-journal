@@ -33,7 +33,8 @@ export function buildCodexArgv({ bin = 'codex', codexHome, model, effort, schema
 
 // runImpl receives this same streaming/abort boundary; no implicit retries occur here.
 function runCommand(spec) {
-  return executeCareerOpsProcess({ ...spec, timeoutMs: spec.timeoutMs ?? 120000, maxBytes: spec.maxBytes ?? MAX_BYTES });
+  return executeCareerOpsProcess({ ...spec, timeoutMs: spec.timeoutMs ?? 120000, maxBytes: spec.maxBytes ?? MAX_BYTES,
+    label: spec.label ?? `${path.basename(String(spec.command))} ${spec.args?.[0] ?? ''}`.trim() });
 }
 
 function schemaValid(value, rule) {

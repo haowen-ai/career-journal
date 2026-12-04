@@ -97,3 +97,31 @@ test('collectRoles leaves CareerOps uncapped without a deadline and uses remaini
     assert.equal(careerOpsConfig.scanTimeoutMs, scenario.scanTimeoutMs, 'caller config stays unchanged');
   }
 }));
+
+// Field finding 2026-12-03: a hung `codex exec` for a company size left only "CareerOps request timed out" with no
+// output. The timeout now names the command and keeps the last ~4 KB of stdout and stderr, redacted.
+test('a process timeout names its command and keeps redacted stdout/stderr tails', async () => {
+  // A home path and an address outside the example domains, built at run time so the repository scan stays clean.
+  const homePath = ['', 'Users', 'someone', 'secret'].join('/');
+  const address = ['jane', 'corp.io'].join('@');
+  const script = [
+    `process.stdout.write("x".repeat(6000) + " stdout-end ${homePath}");`,
+    `process.stderr.write("stderr-start " + "y".repeat(5000) + " stderr-end ${address}");`,
+    'setInterval(() => {}, 1000);',
+  ].join('');
+  let caught;
+  try {
+    await executeCareerOpsProcess({ command: process.execPath, args: ['-e', script], timeoutMs: 400, label: 'codex exec' });
+  } catch (error) { caught = error; }
+  assert.equal(caught?.code, 'PROCESS_TIMEOUT');
+  assert.match(caught.message, /^codex exec timed out after 400ms/);
+  assert.doesNotMatch(caught.message, /CareerOps/);
+  for (const [tail, end] of [[caught.stdoutTail, 'stdout-end <home>/secret'], [caught.stderrTail, 'stderr-end <email>']]) {
+    assert.ok(tail.length <= 4096 && tail.length > 4000, `tail length ${tail?.length}`);
+    assert.ok(tail.endsWith(end), tail.slice(-60));
+  }
+  assert.doesNotMatch(caught.stderrTail, /stderr-start/, 'only the tail is kept');
+  assert.match(caught.message, /stderr tail: y+ stderr-end <email>/);
+  assert.match(caught.message, /stdout tail: x+ stdout-end <home>\/secret$/);
+  assert.ok(!caught.message.includes(address) && !caught.message.includes(homePath), 'redacted');
+});
