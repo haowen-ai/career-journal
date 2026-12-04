@@ -9,7 +9,7 @@
 <g class="ai"><rect x="420" y="40" width="22" height="14" rx="3"/></g><text class="lab" x="448" y="51">AI step</text>
 <g class="you"><rect x="519" y="40" width="22" height="14" rx="7"/></g><text class="lab" x="547" y="51">Your step</text>
 <g class="rec"><rect x="632" y="40" width="22" height="14" rx="3"/></g><text class="lab" x="660" y="51">Record</text>
-<g class="rec plan"><rect x="724" y="40" width="22" height="14" rx="3"/></g><text class="lab" x="752" y="51">Planned</text>
+
 <rect class="zone" x="316" y="508" width="258" height="672" rx="12" stroke="#D85A30"/>
 <rect class="zone" x="586" y="766" width="258" height="328" rx="12" stroke="#378ADD"/>
 <text class="l1" x="326" y="1200">Loop 1: learning your preferences</text>
@@ -28,14 +28,14 @@
 <g class="rec"><rect x="330" y="514" width="230" height="52" rx="8"/><text class="h" x="445" y="536" text-anchor="middle">Your answers, logged</text><text class="s" x="445" y="554" text-anchor="middle">answers and reasons kept</text></g>
 <g class="ai"><rect x="60" y="600" width="230" height="52" rx="8"/><text class="h" x="175" y="622" text-anchor="middle">Agents fill the forms</text><text class="s" x="175" y="640" text-anchor="middle">in your own browser</text></g>
 <g class="you"><rect x="60" y="686" width="230" height="52" rx="26"/><text class="h" x="175" y="708" text-anchor="middle">You: review and submit</text><text class="s" x="175" y="726" text-anchor="middle">plus sign-ins and codes</text></g>
-<g class="ai plan"><rect x="330" y="772" width="230" height="52" rx="8"/><text class="h" x="445" y="794" text-anchor="middle">Recurring preference?</text><text class="s" x="445" y="812" text-anchor="middle">propose only after 3+ times</text></g>
-<g class="ai plan"><rect x="330" y="858" width="230" height="52" rx="8"/><text class="h" x="445" y="880" text-anchor="middle">AI drafts a narrow rule</text><text class="s" x="445" y="898" text-anchor="middle">exact wording + impact preview</text></g>
-<g class="you plan"><rect x="330" y="944" width="230" height="52" rx="26"/><text class="h" x="445" y="966" text-anchor="middle">You: confirm the rule?</text><text class="s" x="445" y="984" text-anchor="middle">if not, it stays in history</text></g>
+<g class="ai"><rect x="330" y="772" width="230" height="52" rx="8"/><text class="h" x="445" y="794" text-anchor="middle">Recurring preference?</text><text class="s" x="445" y="812" text-anchor="middle">propose only after 3+ times</text></g>
+<g class="ai"><rect x="330" y="858" width="230" height="52" rx="8"/><text class="h" x="445" y="880" text-anchor="middle">AI drafts a narrow rule</text><text class="s" x="445" y="898" text-anchor="middle">exact wording + impact preview</text></g>
+<g class="you"><rect x="330" y="944" width="230" height="52" rx="26"/><text class="h" x="445" y="966" text-anchor="middle">You: confirm the rule?</text><text class="s" x="445" y="984" text-anchor="middle">if not, it stays in history</text></g>
 <g class="rec"><rect x="330" y="1030" width="230" height="52" rx="8"/><text class="h" x="445" y="1052" text-anchor="middle">Your profile and rules</text><text class="s" x="445" y="1070" text-anchor="middle">on your computer only</text></g>
-<g class="ai plan"><rect x="330" y="1116" width="230" height="52" rx="8"/><text class="h" x="445" y="1138" text-anchor="middle">Re-check affected roles only</text><text class="s" x="445" y="1156" text-anchor="middle">takes effect next night</text></g>
+<g class="ai"><rect x="330" y="1116" width="230" height="52" rx="8"/><text class="h" x="445" y="1138" text-anchor="middle">Re-check affected roles only</text><text class="s" x="445" y="1156" text-anchor="middle">takes effect next night</text></g>
 <g class="rec"><rect x="600" y="772" width="230" height="52" rx="8"/><text class="h" x="715" y="794" text-anchor="middle">Application tracker</text><text class="s" x="715" y="812" text-anchor="middle">one record per application</text></g>
 <g class="rec"><rect x="600" y="858" width="230" height="52" rx="8"/><text class="h" x="715" y="880" text-anchor="middle">Dashboard</text><text class="s" x="715" y="898" text-anchor="middle">interview rate by fit level</text></g>
-<g class="ai plan"><rect x="600" y="944" width="230" height="52" rx="8"/><text class="h" x="715" y="966" text-anchor="middle">Is there enough evidence?</text><text class="s" x="715" y="984" text-anchor="middle">sample size, pending replies</text></g>
+<g class="ai"><rect x="600" y="944" width="230" height="52" rx="8"/><text class="h" x="715" y="966" text-anchor="middle">Is there enough evidence?</text><text class="s" x="715" y="984" text-anchor="middle">sample size, pending replies</text></g>
 <g class="you"><rect x="600" y="1030" width="230" height="52" rx="26"/><text class="h" x="715" y="1052" text-anchor="middle">You: change a rule?</text><text class="s" x="715" y="1070" text-anchor="middle">same draft, preview, confirm</text></g>
 <path d="M175 136V168" class="ln" marker-end="url(#a)"/>
 <path d="M175 222V254" class="ln" marker-end="url(#a)"/>
@@ -59,8 +59,8 @@
 <text class="lab" x="582" y="705" text-anchor="start">creates</text>
 <path d="M445 566V770" class="ln dash" marker-end="url(#a)"/>
 <text class="lab" x="453" y="586" text-anchor="start">preference</text>
-<g class="ai plan"><rect x="60" y="858" width="230" height="52" rx="8"/><text class="h" x="175" y="880" text-anchor="middle">Is it a fact about you?</text><text class="s" x="175" y="898" text-anchor="middle">e.g. graduation date, visa</text></g>
-<g class="you plan"><rect x="60" y="944" width="230" height="52" rx="26"/><text class="h" x="175" y="966" text-anchor="middle">You: save to your profile?</text><text class="s" x="175" y="984" text-anchor="middle">answer once, never asked again</text></g>
+<g class="ai"><rect x="60" y="858" width="230" height="52" rx="8"/><text class="h" x="175" y="880" text-anchor="middle">Is it a fact about you?</text><text class="s" x="175" y="898" text-anchor="middle">e.g. graduation date, visa</text></g>
+<g class="you"><rect x="60" y="944" width="230" height="52" rx="26"/><text class="h" x="175" y="966" text-anchor="middle">You: save to your profile?</text><text class="s" x="175" y="984" text-anchor="middle">answer once, never asked again</text></g>
 <path d="M330 552H302V884H292" class="ln dash" marker-end="url(#a)"/>
 <text class="lab" x="297" y="798" text-anchor="end">fact</text>
 <path d="M175 910V942" class="ln" marker-end="url(#a)"/>

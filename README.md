@@ -49,9 +49,9 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 
 ## How it works: what the AI does, where you step in
 
-![How it works: nightly AI steps, your steps, and the two learning loops; dashed boxes are still in development](docs/assets/how-it-works-v4.en.svg)
+![How it works: nightly AI steps, your steps, and the two learning loops](docs/assets/how-it-works-v4.en.svg)
 
-> **Still in development:** the dashed boxes are being built now. Everything with a solid border works today.
+> **Both learning loops work today.** Each 投 / 不投 (Apply / Skip) click on the dashboard is recorded with its reason. When the same reason comes up three or more times, a narrow rule is drafted with a preview of the roles it would change and waits in "Needs your decision"; nothing changes until you confirm, and only the affected roles are re-checked.
 
 The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Purple rounded boxes are your steps, green boxes run without you, and gray boxes are records. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Eligibility (can you apply?) and fit (how well it matches) are separate checks. When you resolve an unclear role yourself, it still gets a fit rating before it joins the queue, marked as your call.
 
