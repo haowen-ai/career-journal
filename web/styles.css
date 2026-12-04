@@ -382,6 +382,7 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 27px
 .flow-compare-row.is-best th { color: #1c695b; }
 .flow-compare-tag { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; color: #637b84; font-size: 10px; font-style: normal; font-weight: 600; }
 .flow-compare-tag.is-best { border-color: #cbded5; color: #1c695b; background: #e0efe8; }
+.flow-compare-tag.is-awaiting { border-color: #ead9b8; color: #8a5a12; background: #fbf3e2; }
 .flow-compare-note { margin: 8px 0 2px; color: #637b84; font-size: 11px; }
 @media (max-width: 640px) { .flow-compare { overflow-x: auto; } }
 .status-tree-canvas { overflow-x: auto; }

@@ -161,3 +161,24 @@ test('dashboard refresh restores the same material control in the detail card in
     assert.equal(document.activeElement, refreshed.controls[index], `second material ${index === 2 ? 'open link' : 'reveal button'} regains focus`);
   }
 });
+
+test('the fit comparison says when there is not enough evidence and tags mostly unanswered levels', async () => {
+  const { requests, node, settle } = await appHarness();
+  const now = Date.parse('2026-12-03T00:00:00Z');
+  const many = (prefix, fit, count, status = 'applied') => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index}`, fit, status, appliedAt: '2026-10-01', events: [], tasks: [] }));
+  const list = [...many('hi', 'high', 4, 'interview'), ...many('hr', 'high', 16, 'rejected'), ...many('mn', 'medium', 20)];
+  const outcomes = model.fitOutcomes(list, { now });
+  assert.equal(outcomes.bestReliable, false);
+  const summary = { timezone: 'UTC', total: 40, stats: model.applicationStats([]), groups: { all: 40 },
+    taskCardSummary: model.taskCardSummary([]), taskQueue: { open: [], done: [] }, toApplyQueue: model.toApplyQueue([]),
+    statusFlowByFit: model.statusFlowByFit(list), fitOutcomes: outcomes };
+  requests[0].resolve({ ok: true, json: async () => summary });
+  requests[1].resolve({ ok: true, json: async () => ({ applications: [], page: 1, pageSize: 50, total: 0, fitCounts: model.fitCounts([]) }) });
+  await settle();
+  assert.match(node('#flow-compare-lead').textContent, /Not enough evidence to change rules yet/);
+  assert.match(node('#flow-compare-body').innerHTML, /flow-compare-tag is-awaiting">Mostly awaiting a reply</);
+  node('#language-toggle').click();
+  assert.match(node('#flow-compare-lead').textContent, /证据还不够/);
+  const reliable = model.fitOutcomes([...many('hi', 'high', 4, 'interview'), ...many('hr', 'high', 16, 'rejected'), ...many('mr', 'medium', 20, 'rejected')], { now });
+  assert.equal(reliable.bestReliable, true);
+});

@@ -73,7 +73,8 @@ const copy = {
     flowCompareInterview: 'Interview', flowCompareRejected: 'Rejected', flowCompareNoReply: 'No reply', flowCompareRecent: 'Too recent',
     flowCompareBest: (level, rate, count) => `${level} leads on interviews so far: ${rate} reached an interview (${count}). Few interviews means this can still change.`,
     flowCompareNoBest: (min) => `No level with ${min} or more comparable applications has an interview yet, so there is no winner yet.`,
-    flowCompareBestTag: 'Best', flowCompareSmallTag: 'Small sample',
+    flowCompareBestTag: 'Best', flowCompareSmallTag: 'Small sample', flowCompareAwaitingTag: 'Mostly awaiting a reply',
+    flowCompareNotEnough: 'Not enough evidence to change rules yet.',
     flowCompareNote: (days, min) => `Only applications submitted at least ${days} days ago are compared; newer ones have not had time to get an answer (Too recent). Levels are ranked by interview rate: many assessments are sent to every applicant. A level with fewer than ${min} comparable applications is not ranked.`,
     flowShort: { submitted: 'Submitted', assessment: 'Assessment', interview: 'Interview', noReply: 'No reply', rejected: 'Rejected',
       assessmentTodo: 'To do', assessmentWaiting: 'Waiting', assessmentRejected: 'Rejected', offer: 'Offer',
@@ -131,7 +132,8 @@ const copy = {
     flowCompareInterview: '面试', flowCompareRejected: '被拒', flowCompareNoReply: '无回复', flowCompareRecent: '太新未计',
     flowCompareBest: (level, rate, count) => `目前${level}进面试的比例最高：${rate}（${count} 次）。面试次数少，结论还可能变。`,
     flowCompareNoBest: (min) => `可比申请满 ${min} 条的档里还没有人进到面试，暂时分不出高下。`,
-    flowCompareBestTag: '最好', flowCompareSmallTag: '样本少',
+    flowCompareBestTag: '最好', flowCompareSmallTag: '样本少', flowCompareAwaitingTag: '多数还在等回复',
+    flowCompareNotEnough: '证据还不够，暂时不要据此改规则。',
     flowCompareNote: (days, min) => `只比较投递满 ${days} 天的申请，更新的还没到回复期（太新未计）。按面试率排名：很多测评是投了就自动发的。可比申请少于 ${min} 条的档不参与排名。`,
     flowShort: { submitted: '已投递', assessment: '测评', interview: '面试', noReply: '无回复', rejected: '被拒',
       assessmentTodo: '待完成', assessmentWaiting: '等待结果', assessmentRejected: '测评后被拒', offer: 'Offer',
@@ -666,14 +668,17 @@ function renderFlowFit() {
   if (!outcomes) { elements.flowCompare.hidden = true; return; }
   const rate = (count, row) => (row.submitted ? flowPercent(count, row.submitted) : '—');
   const best = outcomes.rows.find((row) => row.level === outcomes.best);
-  elements.flowCompareLead.textContent = best ? t('flowCompareBest')(fitLabel(best.level, state.locale), rate(best.interview, best), best.interview) : t('flowCompareNoBest')(outcomes.minSample);
+  const lead = best ? t('flowCompareBest')(fitLabel(best.level, state.locale), rate(best.interview, best), best.interview) : t('flowCompareNoBest')(outcomes.minSample);
+  // Older servers send no bestReliable: say nothing extra rather than guess.
+  elements.flowCompareLead.textContent = outcomes.bestReliable === false ? `${lead} ${t('flowCompareNotEnough')}` : lead;
   elements.flowCompareNote.textContent = t('flowCompareNote')(outcomes.matureDays, outcomes.minSample);
   elements.flowCompareBody.innerHTML = outcomes.rows.filter((row) => row.level !== 'none' || row.submitted || row.recent).map((row) => {
     const cell = (count) => `<td><b>${escapeXml(rate(count, row))}</b> <span>${count}</span></td>`;
     const tag = row.level === outcomes.best ? `<em class="flow-compare-tag is-best">${escapeXml(t('flowCompareBestTag'))}</em>`
       : row.submitted && row.submitted < outcomes.minSample ? `<em class="flow-compare-tag">${escapeXml(t('flowCompareSmallTag'))}</em>` : '';
+    const awaitingTag = row.evidence === 'awaiting' ? `<em class="flow-compare-tag is-awaiting">${escapeXml(t('flowCompareAwaitingTag'))}</em>` : '';
     const classes = ['flow-compare-row', row.level === outcomes.best ? 'is-best' : '', row.level === currentFlowFit() ? 'is-selected' : ''].filter(Boolean).join(' ');
-    return `<tr class="${classes}"><th scope="row">${escapeXml(fitLabel(row.level, state.locale))}${tag}</th><td><b>${row.submitted}</b></td>`
+    return `<tr class="${classes}"><th scope="row">${escapeXml(fitLabel(row.level, state.locale))}${tag}${awaitingTag}</th><td><b>${row.submitted}</b></td>`
       + `${cell(row.progressed)}${cell(row.interview)}${cell(row.rejected)}${cell(row.noReply)}<td>${row.recent}</td></tr>`;
   }).join('');
 }
