@@ -355,6 +355,24 @@ Mail comes from `mail` in `review-policy.json`:
 - `summary`: print `RECEIPT <summary>` before the daily id
 - `after`: one argv array run after the receipt, limited to 120 seconds; its exit never changes the run's exit
 
+### Proposals: rules learned from your answers
+
+When you answer a held role (`review resolve --reason-code …`, `queue verify --actor user --reason-code …`), the answer is logged. `proposals list` turns recurring answers into proposals; nothing changes until you accept one.
+
+- **Fact**: an answer you marked as a lasting fact (`--fact-id`, `--fact-statement`) becomes a pending fact for `profile/facts.json`.
+- **Company exclusion**: `learning.proposalThreshold` (default 3) skips of different roles at one company, all with reason `company` and nothing else in common, become an exclusion for `profile/company-overrides.json`. The preview is exact: the rows the next nightly settles.
+- **Screening rule**: other recurring skips become a rule for `profile/screening-rules.md`, scoped to what every example shares. The Agent writes only the sentence; the CLI writes the scope header.
+
+```bash
+career-journal proposals list [--status pending|needs_draft|all] [--json]
+career-journal proposals show --id <id>          # examples, scope, change, preview, previewHash
+career-journal proposals draft --id <id> --rule-text "<one sentence>"
+career-journal proposals accept --id <id> --preview-hash <hash> --recheck targeted|all
+career-journal proposals reject --id <id> --note "<why>"
+```
+
+The preview lists two re-check sets: `targeted` (the roles the change is about; others keep their verdict by your choice) and `broad` (every role today's replan would re-judge for the same file change), each with its estimated judge calls. `accept` takes a backup (`<file>.bak-<time>-p<id>`), exits 3 when the preview or file changed since it was shown, and 75 while a scan, review run, the nightly, or another accept is running. A rejected proposal is proposed again only after `learning.reproposeAfterNew` (default 3) newer matching answers. Answers recorded before the answer log existed count only with `learning.includeHistory: true`.
+
 ## Daily Automations
 
 Setup provisions only `mail-sync` at 20:00 and `deadline-review` at 20:15 in the detected computer time zone. These defaults can be changed explicitly during setup or with `automation configure`. `daily-consolidation` is retained only for upgrade compatibility, and `backup create` remains an optional on-demand command. Neither is created during new onboarding. The optional `role-scan` task is offered in profile round 4 and always runs as its own scheduled task; see [Role scans and the queue](#role-scans-and-the-queue).

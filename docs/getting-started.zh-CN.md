@@ -349,6 +349,24 @@ career-journal setup --home ~/job-search --material-rules /path/to/personal-resu
 - `summary`：在 daily id 之前输出 `RECEIPT <摘要>`
 - `after`：回执写完后运行的一个 argv 数组，最多 120 秒；它的退出码不影响整次运行的退出码
 
+### 建议：从你的回答中学到的规则
+
+你回答暂留岗位时（`review resolve --reason-code …`、`queue verify --actor user --reason-code …`），回答会被记录。`proposals list` 把反复出现的回答整理成建议；在你接受之前什么都不会改。
+
+- **事实**：你标为长期事实的回答（`--fact-id`、`--fact-statement`）成为待确认的事实，写入 `profile/facts.json`。
+- **公司排除**：同一公司不同岗位的跳过达到 `learning.proposalThreshold`（默认 3）次，原因都是 `company` 且没有其他共同点，就成为写入 `profile/company-overrides.json` 的排除。预览是精确的：就是下一次每晚任务会结清的那些岗位。
+- **筛选规则**：其他反复出现的跳过成为写入 `profile/screening-rules.md` 的规则，范围是所有例子共有的属性。Agent 只写那句话，范围标头由 CLI 写入。
+
+```bash
+career-journal proposals list [--status pending|needs_draft|all] [--json]
+career-journal proposals show --id <id>          # 例子、范围、改动、预览、previewHash
+career-journal proposals draft --id <id> --rule-text "<一句话>"
+career-journal proposals accept --id <id> --preview-hash <hash> --recheck targeted|all
+career-journal proposals reject --id <id> --note "<原因>"
+```
+
+预览列出两种复查范围：`targeted`（改动针对的岗位；其他岗位按你的选择保留原判定）和 `broad`（同样的文件改动下，现有的重排会重新判定的全部岗位），各自带预计的判定次数。`accept` 会先备份（`<文件>.bak-<时间>-p<id>`）；预览或文件在展示后发生变化时退出码为 3，有扫描、审核运行、每晚任务或另一个接受在进行时为 75。被拒绝的建议要等到出现 `learning.reproposeAfterNew`（默认 3）条更新的同类回答后才会再次提出。回答记录功能之前的历史回答，只有设置 `learning.includeHistory: true` 才会计入。
+
 ## 每日自动化
 
 `setup` 默认使用电脑当前检测到的时区，只安排两个每日任务：20:00 运行 `mail-sync`，20:15 运行 `deadline-review`。可以在执行 `setup` 时或之后通过 `automation configure` 修改时间。`daily-consolidation` 只为旧版本升级保留；`backup create` 是可选的按需命令。新用户首次配置时不会创建这两项任务。可选的 `role-scan` 任务在个人资料第 4 轮询问，并且总是单独创建一个定时任务；见[岗位扫描与待投队列](#岗位扫描与待投队列)。

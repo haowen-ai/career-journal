@@ -36,6 +36,17 @@ test('orchestrator names required and optional capabilities explicitly', async (
   assert.match(text, /Native `mail-sync` installation is deliberately blocked/i);
 });
 
+test('AGENTS and both career-journal skills route proposals and forbid accepting on the user\'s behalf', async () => {
+  const [agents, english, chinese] = await Promise.all(['AGENTS.md', '.agents/skills/career-journal/SKILL.md', '.agents/skills/career-journal/SKILL.zh-CN.md'].map((file) => readFile(file, 'utf8')));
+  for (const text of [agents, english, chinese]) {
+    assert.match(text, /proposals list/);
+    assert.match(text, /never accept on the user's behalf/i);
+    assert.match(text, /--reason-code/);
+    assert.match(text, /proposals accept --id <id> --preview-hash <[^>]+> --recheck targeted\|all/);
+    assert.match(text, /proposals reject/);
+  }
+});
+
 test('career-journal skill has paired English and Simplified Chinese contracts', async () => {
   const [english, chinese] = await Promise.all([
     readFile('.agents/skills/career-journal/SKILL.md', 'utf8'),

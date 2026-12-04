@@ -49,6 +49,17 @@ Manual EML is a one-off fallback. It does not replace daily access or satisfy se
 - Never report the queue size without the held count, for example "3 queued, 12 held for review".
 - Only manual leads without `verifiedAt` retain the existing official-posting check and `queue verify --id <application> --result ok|skip --reason <text>`. A skip for an unmet required qualification quotes the exact mandatory line; preferred qualifications are not mandatory, and experience that meets a requirement counts as met.
 
+## Proposals
+
+CAREER JOURNAL learns from the user's answers on held roles and proposes a fact, a company exclusion, or a screening rule. Only `proposals accept` writes a profile file, and only the user decides.
+
+- When the user answers a held role, pass `--reason-code <code>` to `review resolve` (or to `queue verify --actor user`): location, company, company_size, term, function, degree, graduation, authorization, availability, pay, closed, duplicate, or other.
+- Ask once whether the answer is a lasting fact about the user ("I am authorized to work in the US"). Pass `--fact-id`, `--fact-statement` and optionally `--fact-polarity`/`--fact-value` only when the user says yes.
+- After recording answers, run `proposals list`. Present each proposal with `proposals show --id <id>`: the examples, the scope, the exact change, and the preview with both re-check sets (targeted and broad, each with its estimated judge calls; exact or estimate) and its `previewHash`.
+- A `needs_draft` proposal needs wording: `proposals draft --id <id> --rule-text "<one plain sentence>"` (or `--fact-statement`). Write only the sentence; the CLI writes the scope header. Never write a rule wider than the proposal's scope.
+- Never accept on the user's behalf. Run `proposals accept --id <id> --preview-hash <the hash you showed> --recheck targeted|all` only after the user's explicit yes in chat to that preview and that re-check choice. Exit 3 means the preview or the file changed: show it again. Exit 75 means a run or another accept is busy: try later.
+- When the user says no, record it with `proposals reject --id <id> --note "<the user's reason>"`; the same evidence is not proposed again.
+
 ## Role-scan schedule
 
 The daily role scan is optional and is created only when the user says yes in round 4. It cannot share the job that carries `mail-sync` and `deadline-review`: that shared Codex heartbeat or Claude Code scheduled task is fixed to 20:00 and 20:15, and `register-external` refuses to bind any other task to its ID. Give `role-scan` its own scheduled task at `pace.scanTime` in the detected time zone:

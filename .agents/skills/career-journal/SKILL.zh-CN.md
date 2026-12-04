@@ -44,6 +44,17 @@
 - 汇报队列数量时必须同时说明暂留数量，例如“队列 3 个，另有 12 个暂留待核实”。
 - 只有 `verifiedAt` 为空的手工岗位仍按原流程读官网原文，再用 `queue verify --id <application> --result ok|skip --reason <原因>` 记录。因不满足必备要求而不投时，引用必备部分的原文；Preferred 不是必备，能通过经历满足的要求算作已满足。
 
+## 建议（proposals）
+
+CAREER JOURNAL 会从用户对暂留岗位的回答中学习，提出一条事实、一个公司排除或一条筛选规则。只有 `proposals accept` 会写个人资料文件，而且只由用户决定。
+
+- 用户回答暂留岗位时，给 `review resolve`（或 `queue verify --actor user`）加上 `--reason-code <代码>`：location、company、company_size、term、function、degree、graduation、authorization、availability、pay、closed、duplicate 或 other。
+- 问用户一次：这个回答是不是关于自己的长期事实（例如“我有美国工作许可”）。只有用户说是，才传 `--fact-id`、`--fact-statement`，以及可选的 `--fact-polarity`/`--fact-value`。
+- 记录回答后运行 `proposals list`。用 `proposals show --id <id>` 向用户展示每条建议：例子、范围、确切改动，以及预览里的两种复查范围（targeted 和 broad，各自预计的判定次数；精确或估计）和 `previewHash`。
+- `needs_draft` 的建议需要措辞：`proposals draft --id <id> --rule-text "<一句平实的话>"`（或 `--fact-statement`）。只写这句话，范围标头由 CLI 写入；规则绝不能比建议的范围更宽。
+- 绝不能代替用户接受（never accept on the user's behalf）。只有用户在对话里明确同意这份预览和所选的复查范围后，才运行 `proposals accept --id <id> --preview-hash <你展示的 hash> --recheck targeted|all`。退出码 3 表示预览或文件已变化，要重新展示；75 表示有运行或另一个接受正在进行，稍后再试。
+- 用户拒绝时，用 `proposals reject --id <id> --note "<用户的原因>"` 记录；同样的证据不会再次提出。
+
 ## 岗位扫描定时任务
 
 每日岗位扫描是可选的，只有用户在第 4 轮同意后才创建。它不能和 `mail-sync`、`deadline-review` 共用一个任务：那个共享的 Codex heartbeat 或 Claude Code 定时任务固定在 20:00 和 20:15 运行，`register-external` 也会拒绝把其他任务登记到它的 ID 上。要为 `role-scan` 单独创建一个定时任务，按检测到的时区在 `pace.scanTime` 运行：
