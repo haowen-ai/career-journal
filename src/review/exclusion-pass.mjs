@@ -13,15 +13,25 @@ const CODE = 'company_excluded';
 // Lifting an exclusion no longer restores settled rows (decide once): `review rejudge` does that.
 // User decisions (applied, prepared, user-skipped, user-logged) are never touched. Each row is
 // settled in its own short transaction.
+// The rows the pass looks at for a policy: open work (due/held reviews and queued leads) at a user-excluded company,
+// plus override exclusions to re-check. Shared with the proposal preview (src/learning/preview.mjs), so a previewed
+// company exclusion names exactly the rows this pass would settle or withdraw.
+export function exclusionCandidates(db, policy = {}) {
+  return db.prepare(`SELECT p.id,p.company,p.title,r.state,r.decision,r.code,r.evidence_json,a.status application_status,a.skip_reason application_skip
+    FROM postings p JOIN reviews r ON r.posting_id=p.id
+    LEFT JOIN applications a ON a.id=p.application_id
+    WHERE p.merged_into IS NULL AND (r.state IN ('due','held') OR r.state='done' AND r.decision='eligible' AND a.status='lead')`).all()
+    .filter((row) => row.code === CODE ? parseJson(row.evidence_json).companyExcluded?.source === 'user' : companyExcluded(row.company, policy)?.source === 'user')
+    .map((row) => ({ id: row.id, company: row.company, title: row.title, state: row.state, decision: row.decision, code: row.code,
+      applicationStatus: row.application_status ?? null, applicationSkip: row.application_skip ?? null, evidence: parseJson(row.evidence_json) }));
+}
+
 export function applyCompanyExclusion(db, { now, policy = {}, owner = 'review-company-exclusion' }) {
   let withdrawn = 0; let settled = 0; const restored = 0;
   // Pick the candidates by company first: the backlog of due reviews is large, and only
   // rows at an excluded company (or an override exclusion to re-check) need a transaction.
   // Only open work (reopen-policy.mjs): due/held reviews and queued leads, never the settled history.
-  const rows = db.prepare(`SELECT p.id,p.company,r.code,r.evidence_json FROM postings p JOIN reviews r ON r.posting_id=p.id
-    LEFT JOIN applications a ON a.id=p.application_id
-    WHERE p.merged_into IS NULL AND (r.state IN ('due','held') OR r.state='done' AND r.decision='eligible' AND a.status='lead')`).all()
-    .filter((row) => row.code === CODE ? parseJson(row.evidence_json).companyExcluded?.source === 'user' : companyExcluded(row.company, policy)?.source === 'user');
+  const rows = exclusionCandidates(db, policy);
   for (const { id } of rows) {
     atomic(db, () => {
       const row = db.prepare(`SELECT p.*,r.posting_id,r.state,r.decision,r.code,r.flags_json,r.evidence_json,a.status application_status,a.skip_reason application_skip
