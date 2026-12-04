@@ -169,7 +169,78 @@ async function sendArtifact(response, artifact, artifactRoot) {
   }
 }
 
-export async function handleApi(request, response, url, { db, config, artifactRoot, revealFile = revealInFileManager, aiPlatforms = [] }) {
+// "Needs your decision": the proposals backend is injected as { list, show, accept, reject }; each call gets one
+// object with db and home. Without a backend there is nothing to decide.
+export const NO_PROPOSALS = Object.freeze({
+  list: async () => [],
+  show: async () => null,
+  accept: async () => { throw Object.assign(new Error('Proposal not found'), { code: 'not_found' }); },
+  reject: async () => { throw Object.assign(new Error('Proposal not found'), { code: 'not_found' }); },
+});
+const PROPOSAL_STATUSES = new Set(['pending', 'needs_draft', 'all']);
+export const RECHECK_CHOICES = Object.freeze(['targeted', 'all']);
+// Busy (a scan or review run is active, exit 75) or changed since shown (preview or file hash, exit 3): 409.
+const PROPOSAL_CONFLICTS = new Set(['busy', 'run_active', 'preview_changed', 'file_changed', 'changed']);
+
+function proposalError(response, error) {
+  if (error?.code === 'not_found') { sendJson(response, 404, { error: error.message }); return; }
+  if (PROPOSAL_CONFLICTS.has(error?.code) || [3, 75].includes(error?.exitCode) || error?.status === 409) {
+    sendJson(response, 409, { error: error.message, code: error.code ?? (error.exitCode === 75 ? 'busy' : 'changed') });
+    return;
+  }
+  throw error;
+}
+
+function badRequest(message) {
+  return Object.assign(new Error(message), { status: 400 });
+}
+
+async function handleProposals(request, response, url, { db, home, proposals }) {
+  if (url.pathname === '/api/proposals' && request.method === 'GET') {
+    const status = url.searchParams.get('status') || 'pending';
+    if (!PROPOSAL_STATUSES.has(status)) throw badRequest(`status must be one of ${[...PROPOSAL_STATUSES].join(', ')}`);
+    sendJson(response, 200, { proposals: await proposals.list({ db, home, status }) });
+    return true;
+  }
+  const match = url.pathname.match(/^\/api\/proposals\/([^/]+)(?:\/(accept|reject))?$/);
+  if (!match) return false;
+  const id = decodeURIComponent(match[1]);
+  if (!match[2] && request.method === 'GET') {
+    const proposal = await proposals.show({ db, home, id });
+    if (!proposal) sendJson(response, 404, { error: 'Proposal not found' });
+    else sendJson(response, 200, proposal);
+    return true;
+  }
+  if (match[2] === 'accept' && request.method === 'POST') {
+    const input = await readJson(request);
+    // Only the hash the user was shown, and the user's own re-check choice; there is no default for either.
+    if (typeof input?.previewHash !== 'string' || !input.previewHash) throw badRequest('previewHash is required');
+    if (!RECHECK_CHOICES.includes(input?.recheck)) throw badRequest(`recheck must be one of ${RECHECK_CHOICES.join(', ')}`);
+    try {
+      const result = await proposals.accept({ db, home, id, previewHash: input.previewHash, recheck: input.recheck, now: new Date().toISOString() });
+      sendJson(response, 200, { ok: true, ...result });
+    } catch (error) { proposalError(response, error); }
+    return true;
+  }
+  if (match[2] === 'reject' && request.method === 'POST') {
+    const input = await readJson(request);
+    if (input?.note != null && typeof input.note !== 'string') throw badRequest('note must be text');
+    try {
+      const proposal = await proposals.reject({ db, home, id, note: input?.note ?? '', now: new Date().toISOString() });
+      sendJson(response, 200, { ok: true, proposal });
+    } catch (error) { proposalError(response, error); }
+    return true;
+  }
+  return false;
+}
+
+// The dashboard must load even when the proposals backend fails; the section then stays hidden.
+async function pendingDecisions(db, home, proposals) {
+  try { return await proposals.list({ db, home, status: 'pending' }); } catch { return []; }
+}
+
+export async function handleApi(request, response, url, { db, config, artifactRoot, revealFile = revealInFileManager, aiPlatforms = [], home = null, proposals = NO_PROPOSALS }) {
+  if (url.pathname.startsWith('/api/proposals') && await handleProposals(request, response, url, { db, home, proposals })) return true;
   if (request.method === 'GET' && url.pathname === '/api/health') {
     sendJson(response, 200, { ok: true, schemaVersion: config.schemaVersion });
     return true;
@@ -193,7 +264,8 @@ export async function handleApi(request, response, url, { db, config, artifactRo
   if (request.method === 'GET' && ['/api/dashboard/page', '/api/dashboard/summary'].includes(url.pathname)) {
     sendJson(response, 200, url.pathname.endsWith('/page')
       ? dashboardPage(db, url.searchParams, { aiPlatforms })
-      : dashboardSummary(db, { timeZone: config.timezone, aiPlatforms, evidence: config.learning?.evidence }));
+      : { ...dashboardSummary(db, { timeZone: config.timezone, aiPlatforms, evidence: config.learning?.evidence }),
+        decisions: await pendingDecisions(db, home, proposals) });
     return true;
   }
   const artifactMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/file$/);
