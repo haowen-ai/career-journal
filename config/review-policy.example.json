@@ -10,6 +10,7 @@
     "finalRejectionCodes": ["outside_area", "function_out_of_scope", "degree", "graduation", "authorization", "term_or_area"],
     "escalationSample": 0.05
   },
+  "companySize": { "timeoutMs": 120000, "failureStreak": 3 },
   "budgets": { "attempts": null, "fetches": null, "deadlineMin": null, "concurrency": null, "concurrencyStart": null, "rateLimitCoolSeconds": null, "rateLimitIncreaseAfter": null, "dailyMaxMinutes": null, "quotaCooldownHours": null, "unavailableRetries": 5, "unavailableStallMinutes": 10 },
   "grouping": { "windowDays": 30 },
   "locationGate": { "untrustedHosts": ["amazon.jobs", "careers.fedex.com"] },
