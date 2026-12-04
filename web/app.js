@@ -3,6 +3,7 @@ import {
   applicationGroup,
   applicationStats,
   compareEventsNewestFirst,
+  decisionCard,
   FIT_FILTERS,
   fitLabel,
   flowPercent,
@@ -62,6 +63,20 @@ const copy = {
       closed: 'Show Closed applications', preparing: 'Show Preparing applications',
     }[stat]} (${count})`,
     statTasks: 'Assessments & interviews', statTasksLabel: (count, hint) => `Go to Assessments & interviews (${count}): ${hint}`,
+    decisionsTitle: 'Needs your decision', decisionsBody: 'Suggestions drawn from your recent answers. Nothing changes until you accept one.',
+    decisionKinds: { fact: 'New fact about you', company_exclusion: 'Company exclusion', screening_rule: 'Screening rule', other: 'Suggestion' },
+    decisionExamples: (count) => `From ${count} answer${count === 1 ? '' : 's'}`, decisionScope: 'Applies to', decisionChange: 'Change',
+    decisionScopeKeys: { company: 'Company', location_key: 'Location', reason_code: 'Reason', hold_code: 'Hold', function_value: 'Function' },
+    decisionPreview: (count) => `${count} role${count === 1 ? '' : 's'} affected`, decisionExact: 'Exact', decisionEstimate: 'Estimate',
+    decisionSettled: (count) => `${count} decided role${count === 1 ? '' : 's'} would reopen`,
+    decisionAccept: 'Accept', decisionReject: 'Reject', decisionCancel: 'Cancel', decisionNote: 'Note (optional)',
+    decisionConfirmTargeted: (count) => `Re-check only these ${count}`,
+    decisionConfirmAll: (count) => (count == null ? 'Re-check all, as today' : `Re-check all ${count}, as today`),
+    decisionCalls: (count) => `about ${count} re-check${count === 1 ? '' : 's'}`,
+    decisionConfirmExplain: 'Pick how to re-check. With "only these", the other roles keep their earlier verdict until something else changes them. "All" re-checks every role the change could touch, as today, and costs more.',
+    decisionAccepted: 'Accepted.', decisionRejected: 'Rejected. It comes back only if new answers point the same way.',
+    decisionChanged: 'This changed since you looked, or a run is active. Look at the new numbers and decide again.',
+    decisionFailed: (message) => `Could not save the decision: ${message}`,
     toApplyTitle: 'To apply', toApplyBody: 'Roles waiting for you to apply, soonest deadline first.',
     toApplyToday: 'Apply today', toApplyWeek: 'Due this week', toApplyLater: (count) => `Later (${count})`,
     toApplyNone: (count) => `No confirmed cutoff time (${count})`, openPosting: 'Open posting', deadlineSource: 'Source',
@@ -73,7 +88,8 @@ const copy = {
     flowCompareInterview: 'Interview', flowCompareRejected: 'Rejected', flowCompareNoReply: 'No reply', flowCompareRecent: 'Too recent',
     flowCompareBest: (level, rate, count) => `${level} leads on interviews so far: ${rate} reached an interview (${count}). Few interviews means this can still change.`,
     flowCompareNoBest: (min) => `No level with ${min} or more comparable applications has an interview yet, so there is no winner yet.`,
-    flowCompareBestTag: 'Best', flowCompareSmallTag: 'Small sample',
+    flowCompareBestTag: 'Best', flowCompareSmallTag: 'Small sample', flowCompareAwaitingTag: 'Mostly awaiting a reply',
+    flowCompareNotEnough: 'Not enough evidence to change rules yet.',
     flowCompareNote: (days, min) => `Only applications submitted at least ${days} days ago are compared; newer ones have not had time to get an answer (Too recent). Levels are ranked by interview rate: many assessments are sent to every applicant. A level with fewer than ${min} comparable applications is not ranked.`,
     flowShort: { submitted: 'Submitted', assessment: 'Assessment', interview: 'Interview', noReply: 'No reply', rejected: 'Rejected',
       assessmentTodo: 'To do', assessmentWaiting: 'Waiting', assessmentRejected: 'Rejected', offer: 'Offer',
@@ -121,6 +137,20 @@ const copy = {
       closed: '查看已结束的申请', preparing: '查看准备中的申请',
     }[stat]}（${count}）`,
     statTasks: '测评与面试准备', statTasksLabel: (count, hint) => `前往测评与面试准备（${count}）：${hint}`,
+    decisionsTitle: '需要你决定', decisionsBody: '根据你最近的回答提出的建议。你接受之前，什么都不会改。',
+    decisionKinds: { fact: '关于你的新事实', company_exclusion: '排除公司', screening_rule: '筛选规则', other: '建议' },
+    decisionExamples: (count) => `来自 ${count} 条回答`, decisionScope: '适用范围', decisionChange: '改动',
+    decisionScopeKeys: { company: '公司', location_key: '地点', reason_code: '原因', hold_code: '搁置原因', function_value: '职能' },
+    decisionPreview: (count) => `影响 ${count} 个岗位`, decisionExact: '精确', decisionEstimate: '估算',
+    decisionSettled: (count) => `${count} 个已定岗位会重新打开`,
+    decisionAccept: '接受', decisionReject: '拒绝', decisionCancel: '取消', decisionNote: '备注（可选）',
+    decisionConfirmTargeted: (count) => `只重查这 ${count} 个`,
+    decisionConfirmAll: (count) => (count == null ? '全部重查（和现在一样）' : `全部重查 ${count} 个（和现在一样）`),
+    decisionCalls: (count) => `约 ${count} 次重新判断`,
+    decisionConfirmExplain: '请选择重查范围。选“只重查这些”，其他岗位保留之前的判定，直到别的变化让它们重查；选“全部”，会像现在一样重查所有可能受影响的岗位，花费更多。',
+    decisionAccepted: '已接受。', decisionRejected: '已拒绝。只有新的回答再指向同一方向时才会再提。',
+    decisionChanged: '你看过之后内容变了，或者有任务正在运行。请看新的数字后再决定。',
+    decisionFailed: (message) => `保存失败：${message}`,
     toApplyTitle: '等待我投递', toApplyBody: '等你投递的岗位，截止时间最近的排在前面。',
     toApplyToday: '今天要投', toApplyWeek: '本周截止', toApplyLater: (count) => `稍后（${count}）`,
     toApplyNone: (count) => `无明确截止时间（${count}）`, openPosting: '打开官网', deadlineSource: '截止来源',
@@ -131,7 +161,8 @@ const copy = {
     flowCompareInterview: '面试', flowCompareRejected: '被拒', flowCompareNoReply: '无回复', flowCompareRecent: '太新未计',
     flowCompareBest: (level, rate, count) => `目前${level}进面试的比例最高：${rate}（${count} 次）。面试次数少，结论还可能变。`,
     flowCompareNoBest: (min) => `可比申请满 ${min} 条的档里还没有人进到面试，暂时分不出高下。`,
-    flowCompareBestTag: '最好', flowCompareSmallTag: '样本少',
+    flowCompareBestTag: '最好', flowCompareSmallTag: '样本少', flowCompareAwaitingTag: '多数还在等回复',
+    flowCompareNotEnough: '证据还不够，暂时不要据此改规则。',
     flowCompareNote: (days, min) => `只比较投递满 ${days} 天的申请，更新的还没到回复期（太新未计）。按面试率排名：很多测评是投了就自动发的。可比申请少于 ${min} 条的档不参与排名。`,
     flowShort: { submitted: '已投递', assessment: '测评', interview: '面试', noReply: '无回复', rejected: '被拒',
       assessmentTodo: '待完成', assessmentWaiting: '等待结果', assessmentRejected: '测评后被拒', offer: 'Offer',
@@ -164,6 +195,8 @@ const state = {
   applications: [], group: 'all', locale: initialLocale(), timezone: 'UTC', generatedAt: null,
   sort: savedChoice('career-journal-role-sort', ROLE_SORTS, 'deadline'), fit: savedChoice('career-journal-role-fit', FIT_FILTERS, 'all'),
   flowFit: savedChoice('career-journal-flow-fit', FIT_FILTERS, 'all'),
+  // The proposal whose Confirm step is showing, with the preview hash the user saw; only that hash is posted.
+  confirming: null, decisionStatus: null,
 };
 const elements = {
   previous: document.querySelector('#previous-page'), next: document.querySelector('#next-page'), pageLabel: document.querySelector('#page-label'),
@@ -178,6 +211,8 @@ const elements = {
   applyEmpty: document.querySelector('#to-apply-empty'),
   applyLaterLabel: document.querySelector('#apply-later-label'), applyNoneLabel: document.querySelector('#apply-none-label'),
   roleControls: document.querySelector('#role-controls'),
+  decisionsSection: document.querySelector('#decisions-section'), decisionList: document.querySelector('#decision-list'),
+  decisionsStatus: document.querySelector('#decisions-status'),
   tasksCard: document.querySelector('[data-testid="stat-card-tasks"]'), tasksCount: document.querySelector('#stat-tasks'),
   tasksHint: document.querySelector('#stat-tasks-hint'),
   statusTree: document.querySelector('#status-tree'), statusTreeEmpty: document.querySelector('#status-tree-empty'),
@@ -412,6 +447,63 @@ function renderDeadlineReview(review) {
     note.append(' · ', source);
   }
   return note;
+}
+
+function renderDecisionCard(card) {
+  const id = escapeXml(card.id);
+  const scope = card.scope.map(([key, value]) => `<div><dt>${escapeXml(t('decisionScopeKeys')[key] ?? key)}</dt><dd>${escapeXml(value)}</dd></div>`).join('');
+  const badge = card.exact ? `<em class="decision-badge is-exact">${escapeXml(t('decisionExact'))}</em>`
+    : `<em class="decision-badge">${escapeXml(t('decisionEstimate'))}</em>`;
+  const settled = card.settledReopened ? ` · ${escapeXml(t('decisionSettled')(card.settledReopened))}` : '';
+  const confirming = state.confirming?.id === card.id;
+  const button = (action, label, extra = '') => `<button class="decision-button${extra}" type="button" data-proposal-action="${action}" data-proposal-id="${id}">${escapeXml(label)}</button>`;
+  const actions = confirming
+    ? `<div class="decision-confirm" role="group" aria-label="${escapeXml(t('decisionAccept'))}"><p>${escapeXml(t('decisionConfirmExplain'))}</p>`
+      + `<div class="decision-actions">${button('confirm-targeted', `${t('decisionConfirmTargeted')(card.targeted.count)} (${t('decisionCalls')(card.targeted.judgeCalls)})`, ' is-primary')}`
+      + button('confirm-all', card.broad ? `${t('decisionConfirmAll')(card.broad.count)} (${t('decisionCalls')(card.broad.judgeCalls)})` : t('decisionConfirmAll')(null))
+      + `${button('cancel', t('decisionCancel'), ' is-quiet')}</div></div>`
+    : `<div class="decision-actions"><input class="decision-note" type="text" data-decision-note="${id}" placeholder="${escapeXml(t('decisionNote'))}" aria-label="${escapeXml(t('decisionNote'))}">`
+      + `${button('accept', t('decisionAccept'), ' is-primary')}${button('reject', t('decisionReject'))}</div>`;
+  return `<article class="decision-card" data-proposal-id="${id}" data-testid="decision-card">`
+    + `<header><span class="decision-kind">${escapeXml(t('decisionKinds')[card.kind] ?? t('decisionKinds').other)}</span>`
+    + `<span class="decision-examples">${escapeXml(t('decisionExamples')(card.examples))}</span></header>`
+    + (card.change ? `<p class="decision-change"><span>${escapeXml(t('decisionChange'))}</span> ${escapeXml(card.change)}</p>` : '')
+    + (scope ? `<dl class="decision-scope" aria-label="${escapeXml(t('decisionScope'))}">${scope}</dl>` : '')
+    + `<p class="decision-preview">${escapeXml(t('decisionPreview')(card.targeted.count))}${settled} ${badge}</p>${actions}</article>`;
+}
+
+function renderDecisions() {
+  const cards = (state.summary?.decisions ?? []).map(decisionCard).filter((card) => card.id);
+  const status = state.decisionStatus;
+  elements.decisionsStatus.textContent = status ? (status.message == null ? t(status.key) : t(status.key)(status.message)) : '';
+  elements.decisionsStatus.hidden = !status;
+  // Hidden when there is nothing to decide, except right after a decision so its outcome stays readable.
+  elements.decisionsSection.hidden = !cards.length && !status;
+  elements.decisionList.innerHTML = cards.map(renderDecisionCard).join('');
+}
+
+async function decide(id, action) {
+  let url, body;
+  if (action === 'reject') {
+    const note = [...document.querySelectorAll('[data-decision-note]')].find((input) => input.dataset.decisionNote === id)?.value ?? '';
+    url = `/api/proposals/${encodeURIComponent(id)}/reject`; body = { note };
+  } else {
+    // A confirm counts only for the proposal whose Confirm step was shown, with the hash that was shown.
+    if (state.confirming?.id !== id || !state.confirming.previewHash) return;
+    url = `/api/proposals/${encodeURIComponent(id)}/accept`;
+    body = { previewHash: state.confirming.previewHash, recheck: action === 'confirm-targeted' ? 'targeted' : 'all' };
+  }
+  state.confirming = null;
+  try {
+    const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) });
+    if (response.ok) state.decisionStatus = { key: action === 'reject' ? 'decisionRejected' : 'decisionAccepted' };
+    else if (response.status === 409) state.decisionStatus = { key: 'decisionChanged' };
+    else state.decisionStatus = { key: 'decisionFailed', message: (await response.json().catch(() => ({})))?.error ?? `HTTP ${response.status}` };
+  } catch (error) {
+    state.decisionStatus = { key: 'decisionFailed', message: error.message };
+  }
+  renderDecisions();
+  load(state.page);
 }
 
 function renderApplyRow(application, now) {
@@ -666,14 +758,17 @@ function renderFlowFit() {
   if (!outcomes) { elements.flowCompare.hidden = true; return; }
   const rate = (count, row) => (row.submitted ? flowPercent(count, row.submitted) : '—');
   const best = outcomes.rows.find((row) => row.level === outcomes.best);
-  elements.flowCompareLead.textContent = best ? t('flowCompareBest')(fitLabel(best.level, state.locale), rate(best.interview, best), best.interview) : t('flowCompareNoBest')(outcomes.minSample);
+  const lead = best ? t('flowCompareBest')(fitLabel(best.level, state.locale), rate(best.interview, best), best.interview) : t('flowCompareNoBest')(outcomes.minSample);
+  // Older servers send no bestReliable: say nothing extra rather than guess.
+  elements.flowCompareLead.textContent = outcomes.bestReliable === false ? `${lead} ${t('flowCompareNotEnough')}` : lead;
   elements.flowCompareNote.textContent = t('flowCompareNote')(outcomes.matureDays, outcomes.minSample);
   elements.flowCompareBody.innerHTML = outcomes.rows.filter((row) => row.level !== 'none' || row.submitted || row.recent).map((row) => {
     const cell = (count) => `<td><b>${escapeXml(rate(count, row))}</b> <span>${count}</span></td>`;
     const tag = row.level === outcomes.best ? `<em class="flow-compare-tag is-best">${escapeXml(t('flowCompareBestTag'))}</em>`
       : row.submitted && row.submitted < outcomes.minSample ? `<em class="flow-compare-tag">${escapeXml(t('flowCompareSmallTag'))}</em>` : '';
+    const awaitingTag = row.evidence === 'awaiting' ? `<em class="flow-compare-tag is-awaiting">${escapeXml(t('flowCompareAwaitingTag'))}</em>` : '';
     const classes = ['flow-compare-row', row.level === outcomes.best ? 'is-best' : '', row.level === currentFlowFit() ? 'is-selected' : ''].filter(Boolean).join(' ');
-    return `<tr class="${classes}"><th scope="row">${escapeXml(fitLabel(row.level, state.locale))}${tag}</th><td><b>${row.submitted}</b></td>`
+    return `<tr class="${classes}"><th scope="row">${escapeXml(fitLabel(row.level, state.locale))}${tag}${awaitingTag}</th><td><b>${row.submitted}</b></td>`
       + `${cell(row.progressed)}${cell(row.interview)}${cell(row.rejected)}${cell(row.noReply)}<td>${row.recent}</td></tr>`;
   }).join('');
 }
@@ -786,6 +881,7 @@ function render() {
   elements.flowFilter.hidden = !flowNode;
   const flowFit = flowNode && currentFlowFit() !== 'all' ? fitLabel(currentFlowFit(), state.locale) : '';
   elements.flowFilterLabel.textContent = flowNode ? t('flowFilterActive')(t('flowNames')[flowNode] ?? flowNode, flowFit) : '';
+  renderDecisions();
   renderToApply();
   renderTasks();
   const roleView = hasRoleControls(state.group);
@@ -835,6 +931,9 @@ const requestDashboard = createDashboardLoader({
   },
   onData: ({ summary, result }) => {
     state.summary = summary;
+    // New numbers replace the ones the user was confirming: Confirm must be shown again.
+    const shown = state.confirming && (summary.decisions ?? []).map(decisionCard).find((card) => card.id === state.confirming.id);
+    if (!shown || shown.previewHash !== state.confirming.previewHash) state.confirming = null;
     state.applications = result.applications;
     state.timezone = summary.timezone ?? 'UTC';
     state.generatedAt = summary.generatedAt;
@@ -929,6 +1028,21 @@ for (const name of ['mouseover', 'mousemove', 'focusin']) {
   });
 }
 for (const name of ['mouseleave', 'focusout']) elements.statusTree.addEventListener(name, () => { elements.statusTreeTip.hidden = true; });
+elements.decisionList.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-proposal-action]');
+  if (!button) return undefined;
+  const { proposalAction: action, proposalId: id } = button.dataset;
+  if (action === 'accept') {
+    const card = (state.summary?.decisions ?? []).map(decisionCard).find((item) => item.id === id);
+    if (!card?.previewHash) return undefined;
+    state.confirming = { id, previewHash: card.previewHash };
+    state.decisionStatus = null;
+    renderDecisions();
+    return undefined;
+  }
+  if (action === 'cancel') { state.confirming = null; renderDecisions(); return undefined; }
+  return decide(id, action);
+});
 elements.flowExcluded.addEventListener('click', () => selectFlowNode('aiPlatform'));
 document.querySelector('#flow-filter-clear').addEventListener('click', () => document.querySelector('[data-filter="all"]').click());
 elements.languageToggle.addEventListener('click', () => {

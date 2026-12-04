@@ -3,6 +3,7 @@ import path from 'node:path';
 import { openHomeDatabase } from '../runtime/home.mjs';
 import { loadAiPlatforms } from '../server/ai-platforms.mjs';
 import { createServer, FRIENDLY_DASHBOARD_HOST } from '../server/app.mjs';
+import { NO_PROPOSALS } from '../server/routes.mjs';
 
 export async function startCommand(parsed, io, runtime) {
   const context = await openHomeDatabase(parsed.options.home ?? process.cwd());
@@ -11,7 +12,9 @@ export async function startCommand(parsed, io, runtime) {
   const host = parsed.options.host ?? '127.0.0.1';
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('host must be a loopback address');
   const aiPlatforms = await loadAiPlatforms({ home: context.root, runtimeRoot: runtime.root });
-  const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.join(runtime.root, 'web'), aiPlatforms });
+  const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.join(runtime.root, 'web'), aiPlatforms,
+    // The real proposals backend is wired in once it exists; until then the "Needs your decision" section stays hidden.
+    home: context.root, proposals: NO_PROPOSALS });
   server.listen(port, host);
   await once(server, 'listening');
   const address = server.address();

@@ -57,6 +57,61 @@ test('fitOutcomes compares only applications old enough to have an answer and na
   assert.equal(evented.rows.find((item) => item.level === 'low').submitted, 1, 'the earliest submission event dates an application with no appliedAt');
 });
 
+test('fitOutcomes flags levels with too few or mostly unanswered applications and says when the best is reliable', () => {
+  const now = Date.parse('2026-12-03T00:00:00Z');
+  const old = '2026-10-01', fresh = '2026-11-30';
+  const many = (prefix, fit, count, overrides = {}) => Array.from({ length: count }, (_, index) => app(`${prefix}${index}`, fit, { appliedAt: old, ...overrides }));
+  // high: 20 comparable, 4 interviews, 6 no reply, 10 rejected -> awaiting 6/20 = 0.3 -> enough
+  // medium: 20 comparable, 1 interview, 19 no reply -> awaiting 19/20 > 0.6 -> awaiting
+  // low: 5 comparable -> too_few
+  const list = [
+    ...many('hi', 'high', 4, { status: 'interview' }), ...many('hn', 'high', 6), ...many('hr', 'high', 10, { status: 'rejected' }),
+    ...many('mi', 'medium', 1, { status: 'interview' }), ...many('mn', 'medium', 19),
+    ...many('lp', 'low', 5, { status: 'rejected' }),
+  ];
+  const result = fitOutcomes(list, { now });
+  const row = (level) => result.rows.find((item) => item.level === level);
+  assert.equal(result.maxAwaitingShare, 0.6, 'the default share is reported');
+  assert.deepEqual([row('high').awaiting, row('high').awaitingShare, row('high').evidence], [6, 0.3, 'enough']);
+  assert.deepEqual([row('medium').awaiting, row('medium').awaitingShare, row('medium').evidence], [19, 0.95, 'awaiting']);
+  assert.equal(row('low').evidence, 'too_few');
+  assert.equal(row('none').evidence, 'too_few', 'an empty level has too few');
+  assert.equal(result.best, 'high', 'best keeps its old meaning');
+  assert.equal(result.bestReliable, false, 'no other level with submissions has enough evidence');
+
+  // Recent applications count as awaiting: they have not had time to get an answer.
+  const recentHeavy = fitOutcomes([...many('ro', 'high', 20, { status: 'rejected' }), ...many('rr', 'high', 40, { appliedAt: fresh })], { now });
+  const high = recentHeavy.rows.find((item) => item.level === 'high');
+  assert.deepEqual([high.recent, high.awaiting, high.evidence], [40, 40, 'awaiting']);
+
+  const both = fitOutcomes([...many('hi', 'high', 5, { status: 'interview' }), ...many('hr', 'high', 15, { status: 'rejected' }),
+    ...many('mi', 'medium', 1, { status: 'interview' }), ...many('mr', 'medium', 19, { status: 'rejected' })], { now });
+  assert.deepEqual([both.best, both.bestReliable], ['high', true], 'best and one other level both have enough evidence');
+  assert.equal(fitOutcomes([], { now }).bestReliable, false);
+
+  const custom = fitOutcomes(list, { now, minSample: 5, maxAwaitingShare: 1 });
+  assert.equal(custom.rows.find((item) => item.level === 'low').evidence, 'enough');
+  assert.equal(custom.rows.find((item) => item.level === 'medium').evidence, 'enough');
+  assert.equal(custom.bestReliable, true);
+});
+
+test('the summary reads evidence thresholds from config learning.evidence, with defaults', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'status-flow-evidence-'));
+  const db = openDatabase(path.join(directory, 'test.sqlite'));
+  migrate(db);
+  t.after(async () => { db.close(); await rm(directory, { recursive: true, force: true }); });
+  const insert = db.prepare(`INSERT INTO applications (id,company,role,status,applied_at,fit,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,'2026-10-01T00:00:00Z','2026-10-02T00:00:00Z')`);
+  for (let index = 0; index < 6; index += 1) insert.run(`high-${index}`, `High ${index}`, 'Role', index ? 'rejected' : 'interview', '2026-10-01', 'high');
+  const now = Date.parse('2026-11-30T00:00:00Z');
+  const defaults = dashboardSummary(db, { now });
+  assert.deepEqual([defaults.fitOutcomes.matureDays, defaults.fitOutcomes.minSample, defaults.fitOutcomes.maxAwaitingShare], [21, 20, 0.6]);
+  const tuned = dashboardSummary(db, { now, evidence: { matureDays: 10, minApplications: 5, maxAwaitingShare: 0.5 } });
+  assert.deepEqual([tuned.fitOutcomes.matureDays, tuned.fitOutcomes.minSample, tuned.fitOutcomes.maxAwaitingShare], [10, 5, 0.5]);
+  assert.equal(tuned.fitOutcomes.rows.find((item) => item.level === 'high').evidence, 'enough');
+  assert.equal(tuned.fitOutcomes.best, 'high');
+});
+
 test('a flow node list keeps only the selected fit level; other groups ignore fit', () => {
   const ids = (list) => list.map((item) => item.id);
   assert.deepEqual(ids(filterApplications(sample, { group: 'flow-submitted', fit: 'high' })), ['h1', 'h2', 'h3']);

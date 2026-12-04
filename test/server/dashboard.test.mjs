@@ -104,6 +104,12 @@ test('serves the bilingual career-journal dashboard shell and rejects path trave
     assert.match(html, /id="flow-filter" data-testid="flow-filter" hidden/);
     assert.ok(html.indexOf('data-testid="stat-card-tasks"') < html.indexOf('data-testid="status-tree-section"'));
     assert.ok(html.indexOf('data-testid="status-tree-section"') < html.indexOf('data-testid="to-apply-section"'));
+    // Needs your decision sits between the status flow and To apply, hidden until there is something to decide.
+    assert.match(html, /<section class="decisions-section" id="decisions-section" aria-labelledby="decisions-heading" data-testid="decisions-section" hidden>/);
+    assert.match(html, /<h2 id="decisions-heading" data-i18n="decisionsTitle">/);
+    assert.match(html, /id="decision-list" data-testid="decision-list"/);
+    assert.ok(html.indexOf('data-testid="status-tree-section"') < html.indexOf('data-testid="decisions-section"'));
+    assert.ok(html.indexOf('data-testid="decisions-section"') < html.indexOf('data-testid="to-apply-section"'));
     assert.ok(html.indexOf('class="filter-bar"') < html.indexOf('data-testid="flow-filter"'));
     assert.equal((await fetch(`${baseUrl}/dashboard-model.js`)).status, 200);
     // Both copy tables carry the tasks card text, and every model helper the
@@ -111,6 +117,11 @@ test('serves the bilingual career-journal dashboard shell and rejects path trave
     const app = await (await fetch(`${baseUrl}/app.js`)).text();
     assert.match(app, /statTasks: 'Assessments & interviews', statTasksLabel: \(count, hint\) =>/);
     assert.match(app, /statTasks: '测评与面试准备', statTasksLabel: \(count, hint\) =>/);
+    // Both copy tables carry every decision string, and the confirm step explains the re-check choice.
+    const decisionKeys = (table) => [...table.matchAll(/\b(decision\w+):/g)].map((match) => match[1]).sort();
+    const [enTable, zhTable] = app.split("'zh-CN': {");
+    assert.ok(decisionKeys(enTable).length >= 15);
+    assert.deepEqual(decisionKeys(zhTable.split('const statusCopy')[0]), decisionKeys(enTable.split('const copy')[1]));
     const model = await import('../../web/dashboard-model.js');
     // Both locales name every status-flow node.
     for (const match of app.matchAll(/flowNames: \{([^}]+)\}/g)) {

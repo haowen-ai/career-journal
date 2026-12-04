@@ -351,7 +351,11 @@ export function statusFlowByFit(applications) {
 // later than the first applications, so raw shares would favour older levels). `progressed` = reached an assessment
 // or an interview. Many assessments are sent to every applicant, so `best` ranks by interview rate: the level with
 // the highest interview rate among levels with at least `minSample` comparable applications; null when none has one.
-export function fitOutcomes(applications, { now = Date.now(), matureDays = 21, minSample = 20 } = {}) {
+// Each row also says whether its numbers are enough evidence to act on: `too_few` below `minSample` comparable
+// applications, `awaiting` when more than `maxAwaitingShare` of its applications have no answer yet (no reply, or
+// too recent to have one), else `enough`. `bestReliable` is true only when the best level and at least one other
+// level with submissions are both `enough`; rules should not change on a comparison that is not reliable.
+export function fitOutcomes(applications, { now = Date.now(), matureDays = 21, minSample = 20, maxAwaitingShare = 0.6 } = {}) {
   const cutoff = (typeof now === 'number' ? now : Date.parse(now)) - matureDays * 86_400_000;
   const rows = FLOW_FIT_LEVELS.map((level) => ({ level, submitted: 0, progressed: 0, interview: 0, rejected: 0, noReply: 0, recent: 0 }));
   const byLevel = new Map(rows.map((row) => [row.level, row]));
@@ -373,7 +377,17 @@ export function fitOutcomes(applications, { now = Date.now(), matureDays = 21, m
   const rate = (row) => (row.submitted ? row.interview / row.submitted : 0);
   const eligible = rows.filter((row) => row.submitted >= minSample && row.interview > 0);
   const top = eligible.sort((left, right) => rate(right) - rate(left))[0] ?? null;
-  return { matureDays, minSample, rows, best: top?.level ?? null };
+  for (const row of rows) {
+    row.awaiting = row.noReply + row.recent;
+    const total = row.submitted + row.recent;
+    row.awaitingShare = total ? row.awaiting / total : 0;
+    row.evidence = row.submitted < minSample ? 'too_few' : row.awaitingShare > maxAwaitingShare ? 'awaiting' : 'enough';
+  }
+  const best = top?.level ?? null;
+  const enough = (row) => row.evidence === 'enough';
+  const bestReliable = Boolean(best) && enough(byLevel.get(best))
+    && rows.some((row) => row.level !== best && row.submitted > 0 && enough(row));
+  return { matureDays, minSample, maxAwaitingShare, rows, best, bestReliable };
 }
 
 // "78%", "7.5%": one decimal below 10%; empty when there is nothing to divide by.
@@ -665,4 +679,30 @@ export function suggestedNextAction(application, locale = 'en') {
   const language = locale === 'zh-CN' ? 'zh-CN' : 'en';
   const status = String(application?.status ?? 'unknown').toLowerCase();
   return nextActions[language][status] ?? nextActions[language].unknown;
+}
+
+// "Needs your decision": one pending proposal as the dashboard card shows it. Missing parts read as unknown
+// rather than failing, so an older or newer backend still renders. `targeted` is the roles the proposal is
+// expected to affect; `broad` is everything today's re-check would re-judge. The user picks one when accepting.
+export const DECISION_SCOPE_KEYS = Object.freeze(['company', 'location_key', 'reason_code', 'hold_code', 'function_value']);
+export function decisionCard(proposal) {
+  const preview = proposal?.preview ?? {};
+  const counts = preview.counts ?? {};
+  const set = (value, fallback) => (value && typeof value === 'object'
+    ? { count: Number(value.count ?? value.wouldChange ?? 0), judgeCalls: Number(value.estimatedJudgeCalls ?? 0) }
+    : fallback);
+  const targeted = set(counts.targeted, { count: Number(counts.wouldChange ?? 0), judgeCalls: Number(counts.estimatedJudgeCalls ?? 0) });
+  const broad = set(counts.broad, null);
+  const examples = Array.isArray(proposal?.examples) ? proposal.examples.length
+    : Number.isFinite(Number(proposal?.examples)) ? Number(proposal.examples)
+      : Array.isArray(proposal?.answerIds) ? proposal.answerIds.length : 0;
+  const scope = proposal?.scope && typeof proposal.scope === 'object'
+    ? DECISION_SCOPE_KEYS.filter((key) => proposal.scope[key] != null && proposal.scope[key] !== '').map((key) => [key, String(proposal.scope[key])])
+    : [];
+  const payload = proposal?.payload ?? {};
+  const change = typeof proposal?.change === 'string' ? proposal.change
+    : payload.statement ?? payload.ruleText ?? (Array.isArray(payload.excludedCompanies) ? payload.excludedCompanies.join(', ') : '');
+  return { id: String(proposal?.id ?? ''), kind: proposal?.kind ?? 'other', examples, scope, change: String(change ?? ''),
+    exact: preview.exact === true, previewHash: preview.previewHash ?? proposal?.previewHash ?? null, targeted, broad,
+    settledReopened: Number(counts.settledReopened ?? counts.targeted?.settledReopened ?? 0) };
 }
