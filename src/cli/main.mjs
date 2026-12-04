@@ -23,6 +23,7 @@ Commands:
   scan          Scan official job boards for roles that match the profile
   queue         List or verify queued roles before applying
   review        Fetch, judge, resolve and report official postings; finalize daily receipts
+  proposals     Review rules and facts learned from your answers; accept only with your explicit yes
   prune         Report retention changes, or apply them with --apply
   daily         Run the whole nightly with one command (daily run), or schedule it (daily install)
 

@@ -18,6 +18,7 @@ import { queueCommand } from '../commands/queue.mjs';
 import { pruneCommand } from '../commands/prune.mjs';
 import { reviewCommand } from '../commands/review.mjs';
 import { dailyCommand } from '../commands/daily.mjs';
+import { proposalsCommand } from '../commands/proposals.mjs';
 
 export function createRuntime({ root, version }) {
   return {
@@ -44,6 +45,7 @@ export function createRuntime({ root, version }) {
       ['prune', pruneCommand],
       ['review', reviewCommand],
       ['daily', dailyCommand],
+      ['proposals', proposalsCommand],
     ]),
   };
 }
