@@ -464,7 +464,7 @@ function renderDecisionCard(card) {
       // Unchecked by default: reopening past rejections is an extra, paid choice.
       + (card.settled?.count > 0 ? `<label class="decision-reopen"><input type="checkbox" data-reopen-settled="${id}"> ${escapeXml(t('decisionReopenSettled')(card.settled.count, card.settled.judgeCalls))}</label>` : '')
       + `<div class="decision-actions">${button('confirm-targeted', `${t('decisionConfirmTargeted')(card.targeted.count)} (${t('decisionCalls')(card.targeted.judgeCalls)})`, ' is-primary')}`
-      + button('confirm-all', card.broad ? `${t('decisionConfirmAll')(card.broad.count)} (${t('decisionCalls')(card.broad.judgeCalls)})` : t('decisionConfirmAll')(null))
+      + button('confirm-all', card.all ? `${t('decisionConfirmAll')(card.all.count)} (${t('decisionCalls')(card.all.judgeCalls)})` : t('decisionConfirmAll')(null))
       + `${button('cancel', t('decisionCancel'), ' is-quiet')}</div></div>`
     : `<div class="decision-actions"><input class="decision-note" type="text" data-decision-note="${id}" placeholder="${escapeXml(t('decisionNote'))}" aria-label="${escapeXml(t('decisionNote'))}">`
       + `${button('accept', t('decisionAccept'), ' is-primary')}${button('reject', t('decisionReject'))}</div>`;

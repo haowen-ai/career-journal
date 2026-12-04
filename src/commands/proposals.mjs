@@ -17,7 +17,7 @@ const idOf = (parsed) => required(parsed.options.id ?? parsed.positionals[0], '-
 function line(item) {
   const scope = Object.entries(item.scope).filter(([, value]) => value != null).map(([key, value]) => `${key}=${value}`).join('; ');
   const counts = item.preview?.counts;
-  const impact = counts ? `targeted ${counts.targeted.count} / broad ${counts.broad.count}${item.preview.exact ? ' (exact)' : ' (estimate)'}` : '-';
+  const impact = counts ? `targeted ${counts.targeted.count} / all ${(counts.all ?? counts.broad).count}${item.preview.exact ? ' (exact)' : ' (estimate)'}` : '-';
   return [item.id, item.kind, item.status, `${item.examples.length} examples`, scope || '-', impact, item.change.split('\n').at(-1)].join('\t');
 }
 
@@ -38,7 +38,7 @@ function choices(item) {
   }
   const lines = ['Choices:',
     `  --recheck targeted: re-checks ${plural(counts.targeted.count, 'open role')} now (about ${plural(counts.targeted.estimatedJudgeCalls, 'judge call')}); every other role keeps its earlier verdict until something else changes it.`,
-    `  --recheck all: re-checks every role this change could touch, as today: ${plural(counts.broad.count, 'role')} (about ${plural(counts.broad.estimatedJudgeCalls, 'judge call')}).`];
+    `  --recheck all: re-checks every role this change could touch, as today: ${plural(counts.all.count, 'role')} (about ${plural(counts.all.estimatedJudgeCalls, 'judge call')}).`];
   const settled = counts.settledReopened;
   if (settled?.count) lines.push(`  --reopen-settled (optional, off unless added): also re-checks ${plural(settled.count, 'past rejection')} that cited this fact (about ${plural(settled.estimatedJudgeCalls, 'more judge call')}).`);
   return lines;
@@ -51,7 +51,7 @@ function details(item) {
   const preview = item.preview;
   if (preview) {
     out.push(`Preview (${preview.exact ? 'exact' : 'estimate'}): targeted ${preview.counts.targeted.count} roles (~${preview.counts.targeted.estimatedJudgeCalls} judge calls),`
-      + ` broad ${preview.counts.broad.count} roles (~${preview.counts.broad.estimatedJudgeCalls} judge calls), past rejections ${preview.counts.settledReopened?.count ?? 0}`);
+      + ` all ${preview.counts.all.count} roles (~${preview.counts.all.estimatedJudgeCalls} judge calls; broad alone ${preview.counts.broad.count}), past rejections ${preview.counts.settledReopened?.count ?? 0}`);
     for (const entry of preview.items) out.push(`  ${entry.postingId}\t${entry.company ?? '-'}\t${entry.title ?? '-'}\t${entry.state}/${entry.decision ?? '-'}/${entry.code ?? '-'}\t${entry.change}`);
     out.push(...choices(item));
     out.push(`previewHash: ${preview.previewHash}`);

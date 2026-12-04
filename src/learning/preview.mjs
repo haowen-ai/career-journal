@@ -17,6 +17,7 @@ import { answersByIds, ProposalError, proposalRow, ruleHeader, sha256 } from './
 //             (estimate);
 //             screening_rule -> open rows and queued leads matching every scope attribute (estimate).
 //   broad:    the rows today's replan would re-queue for the same file change (lane C broadRecheckSet).
+//   all:      what `--recheck all` re-checks: broad plus targeted (a matching eligible lead may be outside broad).
 //   settledReopened (fact only): settled not_eligible rows citing the fact. Reopened only when the user also asks for
 //             it at accept (`--reopen-settled`, owner decision 2026-12-04: one fact can be cited by hundreds of past
 //             rejections, each a paid re-judgment).
@@ -138,13 +139,16 @@ export async function computePreview(db, home, row, { recheck = null, now, input
     alreadyStale = countOf(dry?.alreadyStale); kept = countOf(dry?.kept);
   }
   const judged = row.kind === 'company_exclusion' ? 0 : null;
+  const allIds = sortedUnique([...broad, ...targeted]);
   const previewHash = sha256(JSON.stringify({ kind: row.kind, payload: change.payload, scope: change.scope, targeted, settledReopened, broad, file: change.currentHash }));
   const preview = {
     exact, previewHash, targetFile: change.targetFile, beforeHash: change.currentHash,
     items: targets.items, targeted, broad, settledReopened,
     counts: {
       targeted: { count: targeted.length, estimatedJudgeCalls: judged ?? targeted.length },
-      broad: { count: broad.length, estimatedJudgeCalls: judged ?? sortedUnique([...broad, ...targeted]).length },
+      broad: { count: broad.length, estimatedJudgeCalls: judged ?? broad.length },
+      // What `--recheck all` re-checks: the listed rows now plus every broad row on the next replan.
+      all: { count: allIds.length, estimatedJudgeCalls: judged ?? allIds.length },
       settledReopened: { count: settledReopened.length, estimatedJudgeCalls: settledReopened.length }, alreadyStale, kept,
     },
   };

@@ -69,13 +69,13 @@ test('proposals list/show --json give the card shape; text output lists one line
   const [item] = list.json();
   for (const key of ['id', 'kind', 'status', 'examples', 'scope', 'change', 'preview']) assert.ok(key in item, key);
   assert.deepEqual(Object.keys(item.scope).sort(), ['company', 'function_value', 'hold_code', 'location_key', 'reason_code']);
-  assert.deepEqual(Object.keys(item.preview.counts).sort(), ['alreadyStale', 'broad', 'kept', 'settledReopened', 'targeted']);
+  assert.deepEqual(Object.keys(item.preview.counts).sort(), ['all', 'alreadyStale', 'broad', 'kept', 'settledReopened', 'targeted']);
   assert.equal(item.preview.exact, true);
   assert.equal(typeof item.preview.previewHash, 'string');
   assert.deepEqual(item.preview.items.map((entry) => entry.postingId), ['acme-held']);
   assert.deepEqual(Object.keys(item.preview.items[0]).sort(), ['change', 'code', 'company', 'decision', 'postingId', 'state', 'title']);
   const text = await cli('proposals', 'list');
-  assert.match(text.out, new RegExp(`^${item.id}\\tcompany_exclusion\\tpending\\t3 examples\\t.*targeted 1 / broad 1 \\(exact\\)`, 'm'));
+  assert.match(text.out, new RegExp(`^${item.id}\\tcompany_exclusion\\tpending\\t3 examples\\t.*targeted 1 / all 1 \\(exact\\)`, 'm'));
   const show = await cli('proposals', 'show', '--id', item.id);
   assert.equal(show.code, 0, show.err);
   assert.match(show.out, /Preview \(exact\): targeted 1 roles/);
@@ -156,7 +156,7 @@ test('dashboard API with the real proposals backend: card shape, 409 on a change
     const { proposals } = await (await fetch(`${base}/api/proposals`)).json();
     assert.equal(proposals.length, 1);
     const card = decisionCard(proposals[0]);
-    assert.deepEqual([card.kind, card.examples, card.exact, card.targeted.count, card.broad.count], ['company_exclusion', 3, true, 1, 1]);
+    assert.deepEqual([card.kind, card.examples, card.exact, card.targeted.count, card.broad.count, card.all.count], ['company_exclusion', 3, true, 1, 1, 1]);
     assert.deepEqual(card.scope, [['company', 'Acme Robotics'], ['reason_code', 'company']]);
     const shown = await (await fetch(`${base}/api/proposals/${proposals[0].id}`)).json();
     assert.equal(shown.preview.previewHash, card.previewHash);
@@ -195,7 +195,7 @@ test('proposals show states the cost of each choice; accept --reopen-settled pas
   const [item] = (await cli('proposals', 'list', '--json')).json();
   const show = await cli('proposals', 'show', '--id', item.id);
   assert.match(show.out, /--recheck targeted: re-checks 0 open roles now \(about 0 judge calls\)/);
-  assert.match(show.out, /--recheck all: .*\(about \d+ judge calls\)/);
+  assert.match(show.out, /--recheck all: .*: 0 roles \(about 0 judge calls\)/, 'broad is empty and so is targeted here');
   assert.match(show.out, /--reopen-settled .*1 past rejection.*about 1 more judge call/);
   const ok = await cli('proposals', 'accept', '--id', item.id, '--preview-hash', item.preview.previewHash, '--recheck', 'targeted', '--reopen-settled');
   assert.equal(ok.code, 0, ok.out + ok.err);

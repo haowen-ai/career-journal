@@ -298,3 +298,20 @@ test('the Confirm step offers past rejections as an unchecked extra only when th
   await click('accept');
   assert.match(html(), /同时重查引用这条事实的 5 个过去的拒绝（约 5 次重新判断）/);
 });
+
+test('the Confirm "all" button reads counts.all (broad plus targeted), falling back to broad', async () => {
+  const card = model.decisionCard({ id: 'r1', kind: 'screening_rule', examples: [], preview: { previewHash: 'h',
+    counts: { targeted: { count: 1, estimatedJudgeCalls: 1 }, broad: { count: 0, estimatedJudgeCalls: 0 }, all: { count: 1, estimatedJudgeCalls: 1 } } } });
+  assert.deepEqual(card.all, { count: 1, judgeCalls: 1 });
+  const legacy = model.decisionCard({ id: 'r2', preview: { counts: { targeted: { count: 1 }, broad: { count: 5, estimatedJudgeCalls: 5 } } } });
+  assert.deepEqual(legacy.all, { count: 5, judgeCalls: 5 });
+  const { requests, node, settle } = await appHarness();
+  const base = { timezone: 'UTC', total: 0, stats: model.applicationStats([]), groups: { all: 0 },
+    taskCardSummary: model.taskCardSummary([]), taskQueue: { open: [], done: [] }, toApplyQueue: model.toApplyQueue([]) };
+  requests[0].resolve({ ok: true, json: async () => ({ ...base, decisions: [{ id: 'r1', kind: 'screening_rule', examples: [], preview: { previewHash: 'h',
+    counts: { targeted: { count: 1, estimatedJudgeCalls: 1 }, broad: { count: 0, estimatedJudgeCalls: 0 }, all: { count: 1, estimatedJudgeCalls: 1 } } } }] }) });
+  requests[1].resolve({ ok: true, json: async () => ({ applications: [], page: 1, pageSize: 50, total: 0, fitCounts: model.fitCounts([]) }) });
+  await settle();
+  await node('#decision-list').handlers.click({ target: { closest: (selector) => selector === '[data-proposal-action]' ? { dataset: { proposalAction: 'accept', proposalId: 'r1' } } : null } });
+  assert.match(node('#decision-list').innerHTML, /Re-check all 1, as today \(about 1 re-check\)/);
+});

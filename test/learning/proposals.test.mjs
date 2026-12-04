@@ -103,7 +103,7 @@ test('company exclusion: the exact preview is the set the exclusion pass settles
   assert.equal(item.kind, 'company_exclusion');
   assert.equal(item.preview.exact, true);
   assert.deepEqual(item.preview.targeted, ['acme-due', 'acme-held', 'acme-lead']);
-  assert.deepEqual(item.preview.counts, { targeted: { count: 3, estimatedJudgeCalls: 0 }, broad: { count: 3, estimatedJudgeCalls: 0 }, settledReopened: { count: 0, estimatedJudgeCalls: 0 }, alreadyStale: 0, kept: 0 });
+  assert.deepEqual(item.preview.counts, { targeted: { count: 3, estimatedJudgeCalls: 0 }, broad: { count: 3, estimatedJudgeCalls: 0 }, all: { count: 3, estimatedJudgeCalls: 0 }, settledReopened: { count: 0, estimatedJudgeCalls: 0 }, alreadyStale: 0, kept: 0 });
   const result = await api.accept({ db, home, id: item.id, previewHash: item.preview.previewHash, recheck: 'targeted', now: NOW });
   assert.equal(result.status, 'accepted');
   assert.equal(result.backup, null, 'no company-overrides.json existed');
@@ -225,6 +225,22 @@ test('screening rule: draft, preview over scope attributes, accept appends the C
   assert.ok(rules.endsWith(`\n\n<!-- cj-proposal:${shown.id} scope: company=Acme Robotics; location=austin, tx; code=location; hold=outside_area -->\nSkip Acme Robotics roles based in Austin, TX.\n`));
   const applied = recheck.calls.filter((call) => call.apply !== false);
   assert.deepEqual([applied[0].recheck, applied[0].affected], ['all', ['acme-austin']]);
+}));
+
+test('the "all" choice counts broad plus targeted: a matching eligible lead outside broad is not lost', () => withHome(async ({ home, db }) => {
+  const recheck = fakeRecheck({ broad: [] });
+  const api = createProposalsApi({ recheckModule: recheck });
+  for (let i = 0; i < 3; i += 1) answered(db, { company: 'Acme Robotics', reasonCode: 'location', holdCode: 'outside_area', locationKey: 'austin, tx' });
+  lead(db, 'acme-lead', { company: 'Acme Robotics' });
+  db.prepare("UPDATE reviews SET code='outside_area',evidence_json=? WHERE posting_id='acme-lead'").run(JSON.stringify({ location: { offices: [{ place: 'Austin, TX' }] } }));
+  const [item] = await api.list({ db, home, status: 'needs_draft', now: NOW });
+  draftProposal(db, { id: item.id, ruleText: 'Skip Acme Robotics roles based in Austin, TX.', now: NOW });
+  const shown = await api.show({ db, home, id: item.id, now: NOW });
+  assert.deepEqual(shown.preview.targeted, ['acme-lead']);
+  assert.deepEqual(shown.preview.counts.broad, { count: 0, estimatedJudgeCalls: 0 });
+  assert.deepEqual(shown.preview.counts.all, { count: 1, estimatedJudgeCalls: 1 }, 'accepting all re-queues the targeted lead too');
+  await api.accept({ db, home, id: item.id, previewHash: shown.preview.previewHash, recheck: 'all', now: NOW });
+  assert.deepEqual(recheck.calls.filter((call) => call.apply !== false)[0].affected, ['acme-lead']);
 }));
 
 test('accept refuses: changed file (3), active run (75), nightly lock (75), held proposals lock (75), not pending', () => withHome(async ({ home, db, profile }) => {
