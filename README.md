@@ -103,6 +103,17 @@ CAREER JOURNAL builds on other people's work. Thank you to:
 
 Full notices and license texts: [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md) and [licenses](docs/legal/licenses).
 
+## Responsible use
+
+CAREER JOURNAL is a personal tool that runs on your own computer, and you are responsible for how you use it.
+
+- Follow the terms of every website and job portal you scan or apply through. Some portals limit or forbid automated access; keep scans to the companies you actually care about and stop if a site asks you to.
+- Everything you submit must be true and is your own statement. Read every filled form before you submit it.
+- Do not use it to get around CAPTCHAs, bot checks, sign-ins, or assessments. It is built to stop and hand those to you.
+- Postings and your resume are sent to the AI provider you configure for screening and drafting; check that provider's terms before you use it.
+
+The software is provided as is, without warranty, under the [MIT License](LICENSE).
+
 ## Open source
 
 CAREER JOURNAL is released under the [MIT License](LICENSE). Third-party projects and preserved license texts are listed in [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md) and [licenses](docs/legal/licenses).

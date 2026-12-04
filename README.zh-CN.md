@@ -103,6 +103,17 @@ CAREER JOURNAL 建立在别人的成果之上，感谢：
 
 完整声明和许可证原文见 [第三方项目说明](docs/legal/THIRD_PARTY_NOTICES.zh-CN.md) 和 [licenses](docs/legal/licenses)。
 
+## 合规使用
+
+CAREER JOURNAL 是在你自己电脑上运行的个人工具，怎么使用由你本人负责。
+
+- 遵守你扫描或投递的每个网站、招聘系统的使用条款。有些招聘系统限制或禁止自动访问；只扫描你真正关心的公司，网站要求停止时就停止。
+- 提交的每一项内容都必须真实，并且是你本人的陈述。提交前请逐项核对 AI 填好的表单。
+- 不得用它绕过验证码、人机验证、登录或测评。它的设计就是在这些步骤停下，交给你本人处理。
+- 岗位内容和你的简历会发给你配置的 AI 服务商，用于筛选和起草；使用前请先看该服务商的条款。
+
+本软件按现状提供，不附带任何担保，详见 [MIT License](LICENSE)。
+
 ## 开源说明
 
 CAREER JOURNAL 使用 [MIT License](LICENSE) 发布。项目使用的第三方开源成果及其许可证见 [第三方项目说明](docs/legal/THIRD_PARTY_NOTICES.zh-CN.md) 和 [licenses](docs/legal/licenses)。
