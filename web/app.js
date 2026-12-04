@@ -68,7 +68,8 @@ const copy = {
     decisionExamples: (count) => `From ${count} answer${count === 1 ? '' : 's'}`, decisionScope: 'Applies to', decisionChange: 'Change',
     decisionScopeKeys: { company: 'Company', location_key: 'Location', reason_code: 'Reason', hold_code: 'Hold', function_value: 'Function' },
     decisionPreview: (count) => `${count} role${count === 1 ? '' : 's'} affected`, decisionExact: 'Exact', decisionEstimate: 'Estimate',
-    decisionSettled: (count) => `${count} decided role${count === 1 ? '' : 's'} would reopen`,
+    decisionSettled: (count) => `${count} past rejection${count === 1 ? '' : 's'} cite${count === 1 ? 's' : ''} this; re-checked only if you choose`,
+    decisionReopenSettled: (count, calls) => `Also re-check ${count} past rejection${count === 1 ? '' : 's'} that cited this fact (about ${calls} re-check${calls === 1 ? '' : 's'})`,
     decisionAccept: 'Accept', decisionReject: 'Reject', decisionCancel: 'Cancel', decisionNote: 'Note (optional)',
     decisionConfirmTargeted: (count) => `Re-check only these ${count}`,
     decisionConfirmAll: (count) => (count == null ? 'Re-check all, as today' : `Re-check all ${count}, as today`),
@@ -142,7 +143,8 @@ const copy = {
     decisionExamples: (count) => `来自 ${count} 条回答`, decisionScope: '适用范围', decisionChange: '改动',
     decisionScopeKeys: { company: '公司', location_key: '地点', reason_code: '原因', hold_code: '搁置原因', function_value: '职能' },
     decisionPreview: (count) => `影响 ${count} 个岗位`, decisionExact: '精确', decisionEstimate: '估算',
-    decisionSettled: (count) => `${count} 个已定岗位会重新打开`,
+    decisionSettled: (count) => `${count} 个过去的拒绝引用了这条；只有你选择时才重查`,
+    decisionReopenSettled: (count, calls) => `同时重查引用这条事实的 ${count} 个过去的拒绝（约 ${calls} 次重新判断）`,
     decisionAccept: '接受', decisionReject: '拒绝', decisionCancel: '取消', decisionNote: '备注（可选）',
     decisionConfirmTargeted: (count) => `只重查这 ${count} 个`,
     decisionConfirmAll: (count) => (count == null ? '全部重查（和现在一样）' : `全部重查 ${count} 个（和现在一样）`),
@@ -459,6 +461,8 @@ function renderDecisionCard(card) {
   const button = (action, label, extra = '') => `<button class="decision-button${extra}" type="button" data-proposal-action="${action}" data-proposal-id="${id}">${escapeXml(label)}</button>`;
   const actions = confirming
     ? `<div class="decision-confirm" role="group" aria-label="${escapeXml(t('decisionAccept'))}"><p>${escapeXml(t('decisionConfirmExplain'))}</p>`
+      // Unchecked by default: reopening past rejections is an extra, paid choice.
+      + (card.settled?.count > 0 ? `<label class="decision-reopen"><input type="checkbox" data-reopen-settled="${id}"> ${escapeXml(t('decisionReopenSettled')(card.settled.count, card.settled.judgeCalls))}</label>` : '')
       + `<div class="decision-actions">${button('confirm-targeted', `${t('decisionConfirmTargeted')(card.targeted.count)} (${t('decisionCalls')(card.targeted.judgeCalls)})`, ' is-primary')}`
       + button('confirm-all', card.broad ? `${t('decisionConfirmAll')(card.broad.count)} (${t('decisionCalls')(card.broad.judgeCalls)})` : t('decisionConfirmAll')(null))
       + `${button('cancel', t('decisionCancel'), ' is-quiet')}</div></div>`
@@ -491,7 +495,8 @@ async function decide(id, action) {
     // A confirm counts only for the proposal whose Confirm step was shown, with the hash that was shown.
     if (state.confirming?.id !== id || !state.confirming.previewHash) return;
     url = `/api/proposals/${encodeURIComponent(id)}/accept`;
-    body = { previewHash: state.confirming.previewHash, recheck: action === 'confirm-targeted' ? 'targeted' : 'all' };
+    const reopenSettled = [...document.querySelectorAll('[data-reopen-settled]')].find((input) => input.dataset.reopenSettled === id)?.checked === true;
+    body = { previewHash: state.confirming.previewHash, recheck: action === 'confirm-targeted' ? 'targeted' : 'all', reopenSettled };
   }
   state.confirming = null;
   try {

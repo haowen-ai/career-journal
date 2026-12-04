@@ -82,8 +82,14 @@ test('POST accept needs JSON, the shown previewHash and an explicit recheck choi
     const [, input] = proposals.calls.find(([name]) => name === 'accept');
     assert.deepEqual([input.id, input.previewHash, input.recheck, input.home, input.db], ['p1', 'hash-1', 'targeted', context.root, context.db]);
     assert.equal(Object.hasOwn(input, 'yes'), false, 'only id, hash and choice are forwarded from the body');
+    assert.equal(input.reopenSettled, false, 'past rejections are not reopened unless asked');
     await post(`${baseUrl}/api/proposals/p1/accept`, { previewHash: 'hash-1', recheck: 'all' });
     assert.equal(proposals.calls.filter(([name]) => name === 'accept').at(-1)[1].recheck, 'all');
+    await post(`${baseUrl}/api/proposals/p1/accept`, { previewHash: 'hash-1', recheck: 'targeted', reopenSettled: true });
+    assert.equal(proposals.calls.filter(([name]) => name === 'accept').at(-1)[1].reopenSettled, true);
+    const count = proposals.calls.length;
+    assert.equal((await post(`${baseUrl}/api/proposals/p1/accept`, { previewHash: 'hash-1', recheck: 'targeted', reopenSettled: 'yes' })).status, 400);
+    assert.equal(proposals.calls.length, count);
   });
 });
 

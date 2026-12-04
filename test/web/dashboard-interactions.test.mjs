@@ -231,7 +231,7 @@ test('"Needs your decision" is hidden when empty; accept posts the shown hash on
   assert.equal(request.url, '/api/proposals/p1/accept');
   assert.equal(request.options.method, 'POST');
   assert.equal(request.options.headers['content-type'], 'application/json');
-  assert.deepEqual(JSON.parse(request.options.body), { previewHash: 'hash-2', recheck: 'targeted' });
+  assert.deepEqual(JSON.parse(request.options.body), { previewHash: 'hash-2', recheck: 'targeted', reopenSettled: false });
   request.resolve({ ok: true, json: async () => ({ ok: true, status: 'accepted' }) });
   await settle();
   assert.equal(requests[posted + 1].url, '/api/dashboard/summary', 'the dashboard reloads after a decision');
@@ -248,7 +248,7 @@ test('"Needs your decision" is hidden when empty; accept posts the shown hash on
   // A 409 (changed or busy) explains and reloads; a reject posts the note.
   const conflict = requests.length;
   click('confirm-all');
-  assert.deepEqual(JSON.parse(requests[conflict].options.body), { previewHash: 'hash-3', recheck: 'all' });
+  assert.deepEqual(JSON.parse(requests[conflict].options.body), { previewHash: 'hash-3', recheck: 'all', reopenSettled: false });
   requests[conflict].resolve({ ok: false, status: 409, json: async () => ({ error: 'preview changed', code: 'preview_changed' }) });
   await settle();
   assert.match(node('#decisions-status').textContent, /变了/);
@@ -257,4 +257,44 @@ test('"Needs your decision" is hidden when empty; accept posts the shown hash on
   click('reject');
   assert.equal(requests[rejecting].url, '/api/proposals/p1/reject');
   assert.deepEqual(JSON.parse(requests[rejecting].options.body), { note: '' });
+});
+
+test('the Confirm step offers past rejections as an unchecked extra only when there are some, and posts the choice', async () => {
+  const { requests, node, settle, window, document } = await appHarness();
+  const base = { timezone: 'UTC', total: 0, stats: model.applicationStats([]), groups: { all: 0 },
+    taskCardSummary: model.taskCardSummary([]), taskQueue: { open: [], done: [] }, toApplyQueue: model.toApplyQueue([]) };
+  const page = { applications: [], page: 1, pageSize: 50, total: 0, fitCounts: model.fitCounts([]) };
+  const respond = async (start, summary) => {
+    requests[start].resolve({ ok: true, json: async () => summary });
+    requests[start + 1].resolve({ ok: true, json: async () => page });
+    await settle();
+  };
+  const proposal = (settled) => ({ id: 'f1', kind: 'fact', status: 'pending', examples: [{}],
+    scope: { reason_code: 'authorization' }, change: 'Fact auth (has): Authorized',
+    preview: { exact: false, previewHash: 'hash-f', counts: { targeted: { count: 2, estimatedJudgeCalls: 2 }, broad: { count: 3, estimatedJudgeCalls: 3 },
+      settledReopened: { count: settled, estimatedJudgeCalls: settled } } } });
+  const html = () => node('#decision-list').innerHTML;
+  const click = (action) => node('#decision-list').handlers.click({ target: { closest: (selector) => selector === '[data-proposal-action]'
+    ? { dataset: { proposalAction: action, proposalId: 'f1' } } : null } });
+  await respond(0, { ...base, decisions: [proposal(0)] });
+  await click('accept');
+  assert.doesNotMatch(html(), /data-reopen-settled/, 'no past rejections, no checkbox');
+  window.load();
+  await respond(2, { ...base, decisions: [proposal(397)] });
+  assert.match(html(), /397 past rejections cite this/);
+  await click('accept');
+  assert.match(html(), /<input type="checkbox" data-reopen-settled="f1">/, 'unchecked by default');
+  assert.match(html(), /Also re-check 397 past rejections that cited this fact \(about 397 re-checks\)/);
+  const checkbox = { dataset: { reopenSettled: 'f1' }, checked: true };
+  const baseQuery = document.querySelectorAll;
+  document.querySelectorAll = (selector) => (selector === '[data-reopen-settled]' ? [checkbox] : baseQuery(selector));
+  const posted = requests.length;
+  click('confirm-targeted');
+  assert.deepEqual(JSON.parse(requests[posted].options.body), { previewHash: 'hash-f', recheck: 'targeted', reopenSettled: true });
+  requests[posted].resolve({ ok: true, json: async () => ({ ok: true }) });
+  await settle();
+  await respond(posted + 1, { ...base, decisions: [proposal(5)] });
+  node('#language-toggle').click();
+  await click('accept');
+  assert.match(html(), /同时重查引用这条事实的 5 个过去的拒绝（约 5 次重新判断）/);
 });

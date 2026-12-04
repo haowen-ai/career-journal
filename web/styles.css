@@ -463,6 +463,8 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 27px
 .decision-badge.is-exact { border-color: #cbded5; color: #1c695b; background: #e0efe8; }
 .decision-confirm { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .decision-confirm p { margin: 0 0 8px; color: var(--ink); font-size: 12px; line-height: 1.6; }
+.decision-reopen { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 8px; font-size: 12px; line-height: 1.5; color: var(--ink); }
+.decision-reopen input { margin-top: 2px; }
 .decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .decision-note { flex: 1 1 180px; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); font: inherit; font-size: 12px; }
 .decision-button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }

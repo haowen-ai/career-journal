@@ -216,8 +216,10 @@ async function handleProposals(request, response, url, { db, home, proposals }) 
     // Only the hash the user was shown, and the user's own re-check choice; there is no default for either.
     if (typeof input?.previewHash !== 'string' || !input.previewHash) throw badRequest('previewHash is required');
     if (!RECHECK_CHOICES.includes(input?.recheck)) throw badRequest(`recheck must be one of ${RECHECK_CHOICES.join(', ')}`);
+    // Past rejections citing a fact are reopened only when the user ticked that box; absent means no.
+    if (input.reopenSettled !== undefined && typeof input.reopenSettled !== 'boolean') throw badRequest('reopenSettled must be true or false');
     try {
-      const result = await proposals.accept({ db, home, id, previewHash: input.previewHash, recheck: input.recheck, now: new Date().toISOString() });
+      const result = await proposals.accept({ db, home, id, previewHash: input.previewHash, recheck: input.recheck, reopenSettled: input.reopenSettled === true, now: new Date().toISOString() });
       sendJson(response, 200, { ok: true, ...result });
     } catch (error) { proposalError(response, error); }
     return true;

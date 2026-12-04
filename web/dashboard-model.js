@@ -693,6 +693,8 @@ export function decisionCard(proposal) {
     : fallback);
   const targeted = set(counts.targeted, { count: Number(counts.wouldChange ?? 0), judgeCalls: Number(counts.estimatedJudgeCalls ?? 0) });
   const broad = set(counts.broad, null);
+  // Past rejections citing a fact: reopened only when the user also ticks that choice at Confirm.
+  const settled = set(counts.settledReopened, null);
   const examples = Array.isArray(proposal?.examples) ? proposal.examples.length
     : Number.isFinite(Number(proposal?.examples)) ? Number(proposal.examples)
       : Array.isArray(proposal?.answerIds) ? proposal.answerIds.length : 0;
@@ -704,5 +706,5 @@ export function decisionCard(proposal) {
     : payload.statement ?? payload.ruleText ?? (Array.isArray(payload.excludedCompanies) ? payload.excludedCompanies.join(', ') : '');
   return { id: String(proposal?.id ?? ''), kind: proposal?.kind ?? 'other', examples, scope, change: String(change ?? ''),
     exact: preview.exact === true, previewHash: preview.previewHash ?? proposal?.previewHash ?? null, targeted, broad,
-    settledReopened: Number(counts.settledReopened ?? counts.targeted?.settledReopened ?? 0) };
+    settled, settledReopened: settled ? settled.count : Number(counts.settledReopened ?? counts.targeted?.settledReopened ?? 0) };
 }
