@@ -155,8 +155,8 @@ export function createProposalsApi({ recheckModule = null, hooks = {} } = {}) {
     async show({ db, home, id, now = null }) {
       const at = timeNow(now); const recheck = await loadRecheck(recheckModule);
       const { inputs } = await prepareProposals(db, home, { now: at, recheck });
-      const row = proposalRow(db, id);
-      if (!row) throw new ProposalError('not_found', `no proposal ${id}`);
+      // The server answers 404 for null (lane D routes); the CLI reports not_found itself.
+      if (!proposalRow(db, id)) return null;
       const errors = await refreshPreviews(db, home, { now: at, recheck, inputs, ids: [id] });
       const item = proposalItem(db, proposalRow(db, id));
       return errors[id] ? { ...item, previewError: errors[id] } : item;

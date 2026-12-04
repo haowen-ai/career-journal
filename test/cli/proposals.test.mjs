@@ -135,3 +135,39 @@ test('proposals draft and reject', () => withHome(async ({ cli, read }) => {
   assert.equal(usage.code, 1);
   assert.match(usage.err, /proposals list\|show\|draft\|accept\|reject/);
 }));
+
+test('dashboard API with the real proposals backend: card shape, 409 on a changed hash, accept writes the exclusion', async () => {
+  const { setup } = await import('../../src/commands/setup.mjs');
+  const { openHomeDatabase } = await import('../../src/runtime/home.mjs');
+  const { createServer } = await import('../../src/server/app.mjs');
+  const { createProposalsApi } = await import('../../src/learning/apply.mjs');
+  const { decisionCard } = await import('../../web/dashboard-model.js');
+  const home = await mkdtemp(path.join(os.tmpdir(), 'cj-proposals-api-'));
+  await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
+  await writeReviewHome(home);
+  const context = await openHomeDatabase(home);
+  seed(context.db);
+  const server = createServer({ db: context.db, config: context.config, artifactRoot: context.artifactRoot, webRoot: path.resolve('web'), home: context.root, proposals: createProposalsApi() });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const { proposals } = await (await fetch(`${base}/api/proposals`)).json();
+    assert.equal(proposals.length, 1);
+    const card = decisionCard(proposals[0]);
+    assert.deepEqual([card.kind, card.examples, card.exact, card.targeted.count, card.broad.count], ['company_exclusion', 3, true, 1, 1]);
+    assert.deepEqual(card.scope, [['company', 'Acme Robotics'], ['reason_code', 'company']]);
+    const shown = await (await fetch(`${base}/api/proposals/${proposals[0].id}`)).json();
+    assert.equal(shown.preview.previewHash, card.previewHash);
+    assert.equal((await fetch(`${base}/api/proposals/nope`)).status, 404);
+    const changed = await post(`${base}/api/proposals/${card.id}/accept`, { previewHash: 'stale', recheck: 'targeted' });
+    assert.equal(changed.status, 409);
+    assert.equal((await changed.json()).code, 'preview_changed');
+    const ok = await post(`${base}/api/proposals/${card.id}/accept`, { previewHash: card.previewHash, recheck: 'targeted' });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).status, 'accepted');
+    assert.deepEqual(JSON.parse(await readFile(path.join(home, '.career-journal', 'profile', 'company-overrides.json'), 'utf8')).excludedCompanies, ['Acme Robotics']);
+    assert.deepEqual((await (await fetch(`${base}/api/proposals`)).json()).proposals, []);
+    const late = await post(`${base}/api/proposals/${card.id}/reject`, { note: 'x' }); assert.equal(late.status, 404, JSON.stringify(await late.json()));
+  } finally { await new Promise((resolve) => server.close(resolve)); context.db.close(); await rm(home, { recursive: true, force: true }); }
+});
