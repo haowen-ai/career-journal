@@ -14,8 +14,9 @@ import { migration010 } from './migrations/010-seen-listings.mjs';
 import { migration011 } from './migrations/011-seen-refresh.mjs';
 import { migration012 } from './migrations/012-quarantined-listings.mjs';
 import { migration013 } from './migrations/013-sighting-observation-index.mjs';
+import { migration014 } from './migrations/014-learning-loop.mjs';
 
-export const schemaMigrations = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013];
+export const schemaMigrations = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013, migration014];
 
 // A writer waits this long for another writer's transaction (a scan batch, a prune) before failing.
 export const BUSY_TIMEOUT_MS = 120_000;

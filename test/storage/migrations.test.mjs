@@ -9,9 +9,9 @@ test('dry run plans schema versions 1 through 8 without writing', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-db-'));
   try {
     const db = openDatabase(path.join(home, 'career-journal.db'));
-    assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     assert.throws(() => db.prepare('SELECT * FROM applications').all(), /no such table/);
-    assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
     for (const name of ['applications', 'application_events', 'artifacts', 'email_accounts', 'automations', 'decision_traces', 'application_tasks', 'schema_migrations']) assert.ok(tables.includes(name), name);
     const accountColumns = new Set(db.prepare('PRAGMA table_info(email_accounts)').all().map((column) => column.name));
@@ -62,8 +62,8 @@ test('migration 3 creates application_tasks with constraints, defaults, index, a
 test('an already-migrated version 2 database upgrades through version 10 in place', async () => withDatabase(async (db) => {
   assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 2) }).applied, [1, 2]);
   insertApplication(db, 'kept');
-  assert.deepEqual(migrate(db, { dryRun: true }).pending, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-  assert.deepEqual(migrate(db).applied, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual(migrate(db, { dryRun: true }).pending, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.deepEqual(migrate(db).applied, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   assert.equal(db.prepare("SELECT company FROM applications WHERE id = 'kept'").get().company, 'Acme');
   assert.equal(db.prepare('SELECT COUNT(*) count FROM application_tasks').get().count, 0);
   assert.deepEqual(db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row })), [
@@ -80,6 +80,7 @@ test('an already-migrated version 2 database upgrades through version 10 in plac
     { version: 11, name: 'seen-refresh' },
     { version: 12, name: 'quarantined-listings' },
     { version: 13, name: 'sighting-observation-index' },
+    { version: 14, name: 'learning-loop' },
   ]);
   assert.deepEqual(migrate(db).applied, []);
 }));
@@ -104,7 +105,44 @@ test('migration 5 adds nullable role-queue columns and a source index without to
 test('migration 13 indexes the sighting foreign key to observations, and accepts a hand-made index', async () => withDatabase(async (db) => {
   assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 12) }).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   db.exec('CREATE INDEX observation_sightings_observation_idx ON observation_sightings(observation_id)');
-  assert.deepEqual(migrate(db).applied, [13]);
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 13) }).applied, [13]);
   const plan = db.prepare("EXPLAIN QUERY PLAN SELECT 1 FROM observation_sightings WHERE observation_id = 'o-1'").all().map((row) => row.detail).join(' ');
   assert.match(plan, /observation_sightings_observation_idx/);
+}));
+
+test('migration 14 creates the answer log and proposals, and backfills user review-log rows as history', async () => withDatabase(async (db) => {
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 13) }).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  const at = '2026-11-02T03:00:00.000Z';
+  for (const id of ['p-1', 'p-2', 'p-3']) {
+    db.prepare(`INSERT INTO postings (id, company, title, canonical_url, first_seen, last_seen, listed, availability, created_at, updated_at)
+      VALUES (?, 'Example Corp', 'Data Intern', ?, ?, ?, 1, 'open', ?, ?)`).run(id, `https://example.test/${id}`, at, at, at, at);
+  }
+  const log = (posting, kind, payload) => db.prepare("INSERT INTO review_log(posting_id,at,stage,kind,payload_json) VALUES (?,?,'deliver',?,?)").run(posting, at, kind, payload).lastInsertRowid;
+  const resolved = log('p-1', 'user', JSON.stringify({ decision: 'not_eligible', reason: 'too far', actor: 'user' }));
+  const verified = log('p-2', 'user', JSON.stringify({ actor: 'apply', result: 'ok', reason: 'checked' }));
+  const bare = log('p-3', 'user', '{}');
+  log('p-3', 'user', 'not json');
+  log('p-1', 'delivery', JSON.stringify({ actor: 'coordinator', result: 'skip', reason: 'rule' }));
+  assert.deepEqual(migrate(db).applied, [14]);
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
+  for (const name of ['user_answers', 'proposals']) assert.ok(tables.includes(name), name);
+  const proposalColumns = db.prepare('PRAGMA table_info(proposals)').all().map((column) => column.name);
+  for (const name of ['payload_json', 'preview_hash', 'before_hash', 'after_hash', 'recheck_json', 'recheck_plan_json']) assert.ok(proposalColumns.includes(name), name);
+  const indexes = db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map((row) => row.name);
+  for (const name of ['user_answers_reason_idx', 'user_answers_hold_idx', 'user_answers_time_idx', 'proposals_status_idx', 'proposals_group_idx']) assert.ok(indexes.includes(name), name);
+  const rows = db.prepare('SELECT posting_id, source, actor, decision, reason, review_log_id, detect_eligible, hold_fact_ids_json FROM user_answers ORDER BY review_log_id').all().map((row) => ({ ...row }));
+  assert.deepEqual(rows, [
+    { posting_id: 'p-1', source: 'history', actor: 'user', decision: 'skip', reason: 'too far', review_log_id: Number(resolved), detect_eligible: 0, hold_fact_ids_json: '[]' },
+    { posting_id: 'p-2', source: 'history', actor: 'apply', decision: 'apply', reason: 'checked', review_log_id: Number(verified), detect_eligible: 0, hold_fact_ids_json: '[]' },
+    { posting_id: 'p-3', source: 'history', actor: 'user', decision: 'skip', reason: '', review_log_id: Number(bare), detect_eligible: 0, hold_fact_ids_json: '[]' },
+  ]);
+  assert.throws(() => db.prepare("INSERT INTO user_answers(id,answered_at,source,actor,decision,reason) VALUES ('x',?,'chat','user','skip','r')").run(at), /CHECK constraint failed/);
+  assert.throws(() => db.prepare("INSERT INTO user_answers(id,answered_at,source,actor,decision,reason) VALUES ('y',?,'history','user','maybe','r')").run(at), /CHECK constraint failed/);
+  const proposal = (id, kind, status, evidence) => db.prepare(`INSERT INTO proposals(id,kind,status,group_key,evidence_key,answer_ids_json,scope_json,created_at,updated_at)
+    VALUES (?,?,?,'g',?,'[]','{}',?,?)`).run(id, kind, status, evidence, at, at);
+  proposal('a', 'fact', 'pending', 'e1');
+  assert.throws(() => proposal('b', 'fact', 'pending', 'e1'), /UNIQUE constraint failed/);
+  assert.throws(() => proposal('c', 'rule', 'pending', 'e2'), /CHECK constraint failed/);
+  assert.throws(() => proposal('d', 'fact', 'open', 'e3'), /CHECK constraint failed/);
+  assert.deepEqual(migrate(db).applied, []);
 }));
