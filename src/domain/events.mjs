@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { assertStatusTransition, assertReviewRestore, isSubmittedReopen } from './status-machine.mjs';
+import { assertStatusTransition, assertReviewRestore, assertUserReviewUndo, isSubmittedReopen } from './status-machine.mjs';
 
 function required(value, name) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`);
@@ -41,7 +41,7 @@ function normalizedEvent(input) {
 export const SUBMISSION_EVENT_TYPES = Object.freeze(['submitted', 'application_submitted']);
 const SUBMITTED = new Set(['applied', 'assessment', 'interview', 'offer', 'accepted', 'declined', 'rejected']);
 
-export function recordEvent(db, input, { withinTransaction = false, reviewRestore = false, liftedRule = false, reopenUserWithdrawal = false, force = false } = {}) {
+export function recordEvent(db, input, { withinTransaction = false, reviewRestore = false, liftedRule = false, reopenUserWithdrawal = false, force = false, userReviewUndo = false } = {}) {
   const event = normalizedEvent(input);
   const contentHash = createHash('sha256').update(JSON.stringify(event)).digest('hex');
   if (!withinTransaction) db.exec('BEGIN IMMEDIATE');
@@ -69,7 +69,8 @@ export function recordEvent(db, input, { withinTransaction = false, reviewRestor
           .map((row) => JSON.parse(row.evidence_json));
         assertReviewRestore(application.status, event.statusAfter, { actor: event.source.actor, lastActor: last && JSON.parse(last.source_json).actor,
           automated: evidence.some((value) => value?.provenance === 'automated'), systemReview: evidence.some((value) => value?.systemReview === true), liftedRule });
-      } else assertStatusTransition(application.status, event.statusAfter, { eventType: event.type, skipOwner: application.skip_owner, reopenUserWithdrawal });
+      } else if (userReviewUndo && event.type === 'review_reset') assertUserReviewUndo(application.status, event.statusAfter, { skipOwner: application.skip_owner });
+      else assertStatusTransition(application.status, event.statusAfter, { eventType: event.type, skipOwner: application.skip_owner, reopenUserWithdrawal });
     }
     db.prepare(`INSERT INTO application_events
       (id, application_id, event_type, occurred_at, observed_at, recorded_at, title, note, source_json, status_after, content_hash)

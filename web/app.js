@@ -12,6 +12,7 @@ import {
   materialKindLabel,
   openTasks,
   queueSummary,
+  REVIEW_FILTERS,
   ROLE_SORTS,
   statFilter,
   STATUS_FLOW_TERMINALS,
@@ -106,6 +107,11 @@ const copy = {
     flowNodeTip: (name, count, percent) => (percent ? `${name}: ${count} · ${percent} of all submitted` : `${name}: ${count}`),
     flowNodeLabel: (tip) => `${tip}. Show these applications`, flowFilterActive: (name, fit) => `Status flow: ${name}${fit ? ` · ${fit}` : ''}`,
     flowAiPlatforms: (count) => `AI platforms: ${count} ${count === 1 ? 'application' : 'applications'}, not counted`,
+    reviewFilterLabel: 'Your review', reviewAll: 'All', reviewPending: 'To review', reviewGroup: 'Apply to this role?',
+    reviewApply: 'Apply', reviewSkip: 'Skip', reviewSkipConfirm: 'Confirm skip', reviewCancel: 'Cancel', reviewUndo: 'Undo',
+    reviewReason: 'Why skip? (optional)',
+    reviewDone: { approved: (name) => `Approved to apply: ${name}`, declined: (name) => `Skipped: ${name}. It is under Screened out.`, reset: (name) => `Back to review: ${name}` },
+    reviewFailed: (message) => `Could not save: ${message}`,
   },
   'zh-CN': {
     localWorkspace: '本地档案', heroEyebrow: '让每一步都有记录', heroTitle: '求职进度总览',
@@ -179,6 +185,11 @@ const copy = {
     flowNodeTip: (name, count, percent) => (percent ? `${name}：${count} 个，占全部已投 ${percent}` : `${name}：${count} 个`),
     flowNodeLabel: (tip) => `${tip}。查看这些申请`, flowFilterActive: (name, fit) => `状态流向：${name}${fit ? ` · ${fit}` : ''}`,
     flowAiPlatforms: (count) => `AI 人才平台：${count} 个申请，未计入`,
+    reviewFilterLabel: '我的审核', reviewAll: '全部', reviewPending: '待审核', reviewGroup: '投不投这个岗位？',
+    reviewApply: '投', reviewSkip: '不投', reviewSkipConfirm: '确认不投', reviewCancel: '取消', reviewUndo: '撤销',
+    reviewReason: '不投原因（可选）',
+    reviewDone: { approved: (name) => `已同意投：${name}`, declined: (name) => `已不投：${name}，可在「已筛掉」里找到`, reset: (name) => `已改回待审核：${name}` },
+    reviewFailed: (message) => `保存失败：${message}`,
   },
 };
 
@@ -197,6 +208,9 @@ const state = {
   applications: [], group: 'all', locale: initialLocale(), timezone: 'UTC', generatedAt: null,
   sort: savedChoice('career-journal-role-sort', ROLE_SORTS, 'deadline'), fit: savedChoice('career-journal-role-fit', FIT_FILTERS, 'all'),
   flowFit: savedChoice('career-journal-flow-fit', FIT_FILTERS, 'all'),
+  review: savedChoice('career-journal-role-review', REVIEW_FILTERS, 'all'), reviewCounts: {},
+  // The card whose Skip reason box is open, the request in flight, and the last outcome (with Undo).
+  declining: null, reviewBusy: null, reviewStatus: null,
   // The proposal whose Confirm step is showing, with the preview hash the user saw; only that hash is posted.
   confirming: null, decisionStatus: null,
 };
@@ -213,6 +227,8 @@ const elements = {
   applyEmpty: document.querySelector('#to-apply-empty'),
   applyLaterLabel: document.querySelector('#apply-later-label'), applyNoneLabel: document.querySelector('#apply-none-label'),
   roleControls: document.querySelector('#role-controls'),
+  reviewStatus: document.querySelector('#review-status'), reviewStatusText: document.querySelector('#review-status-text'),
+  reviewStatusUndo: document.querySelector('#review-status-undo'),
   decisionsSection: document.querySelector('#decisions-section'), decisionList: document.querySelector('#decision-list'),
   decisionsStatus: document.querySelector('#decisions-status'),
   tasksCard: document.querySelector('[data-testid="stat-card-tasks"]'), tasksCount: document.querySelector('#stat-tasks'),
@@ -647,6 +663,74 @@ function renderQueue(card, application) {
     setText(skip, '.card-skip-label', t('skipReason'));
     setText(skip, '.card-skip-reason', summary.skipReason);
   }
+  renderReview(card.querySelector('.card-review'), application, summary.review);
+}
+
+function reviewButton(action, label, className, id) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `review-button ${className}`;
+  button.dataset.reviewAction = action;
+  button.dataset.reviewId = id;
+  button.textContent = label;
+  button.disabled = state.reviewBusy === id;
+  return button;
+}
+
+// Apply / Skip while the user has not decided; Skip first asks for an optional one-line reason. Once decided: a chip and Undo.
+function renderReview(container, application, review) {
+  container.hidden = !review?.state;
+  if (!review?.state) { container.replaceChildren(); return; }
+  container.setAttribute('aria-label', t('reviewGroup'));
+  const id = application.id;
+  const parts = [];
+  if (review.canDecide && state.declining === id) {
+    const input = document.createElement('input');
+    input.type = 'text'; input.className = 'review-reason'; input.maxLength = 200; input.dataset.reviewReason = id;
+    input.placeholder = t('reviewReason'); input.setAttribute('aria-label', t('reviewReason'));
+    parts.push(input, reviewButton('skip', t('reviewSkipConfirm'), 'is-skip', id), reviewButton('cancel', t('reviewCancel'), 'is-quiet', id));
+  } else if (review.canDecide) {
+    const label = document.createElement('span'); label.className = 'card-review-label'; label.textContent = t('reviewGroup');
+    parts.push(label, reviewButton('apply', t('reviewApply'), 'is-apply', id), reviewButton('ask-skip', t('reviewSkip'), 'is-skip', id));
+  } else {
+    const chip = document.createElement('span'); chip.className = `review-chip is-${review.state}`; chip.textContent = review.label;
+    parts.push(chip);
+    if (review.canReset) parts.push(reviewButton('reset', t('reviewUndo'), 'is-quiet', id));
+  }
+  container.replaceChildren(...parts);
+}
+
+function renderReviewStatus() {
+  const status = state.reviewStatus;
+  elements.reviewStatus.hidden = !status;
+  if (!status) return;
+  elements.reviewStatus.classList.toggle('is-error', Boolean(status.error));
+  elements.reviewStatusText.textContent = status.error ? t('reviewFailed')(status.error) : t('reviewDone')[status.outcome](status.name);
+  const undo = !status.error && status.outcome !== 'reset';
+  elements.reviewStatusUndo.hidden = !undo;
+  elements.reviewStatusUndo.textContent = t('reviewUndo');
+  elements.reviewStatusUndo.dataset.reviewId = status.id;
+}
+
+async function reviewRole(id, decision) {
+  const application = state.applications.find((item) => item.id === id);
+  const name = application ? `${application.company} · ${application.role}` : state.reviewStatus?.id === id ? state.reviewStatus.name : id;
+  const body = { decision };
+  if (decision === 'skip') body.reason = [...document.querySelectorAll('[data-review-reason]')].find((input) => input.dataset.reviewReason === id)?.value ?? '';
+  state.reviewBusy = id;
+  render();
+  try {
+    const response = await fetch(`/api/applications/${encodeURIComponent(id)}/review`, {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({})))?.error ?? `HTTP ${response.status}`);
+    state.reviewStatus = { id, name, outcome: { apply: 'approved', skip: 'declined', reset: 'reset' }[decision] };
+    state.declining = null;
+  } catch (error) {
+    state.reviewStatus = { id, name, error: error.message };
+  }
+  state.reviewBusy = null;
+  load(state.page);
 }
 
 function renderCard(application) {
@@ -896,7 +980,10 @@ function render() {
     for (const [key, value] of Object.entries(counts)) document.querySelector(`[data-fit-count="${key}"]`).textContent = value;
     document.querySelectorAll('[data-sort]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.sort === state.sort)));
     document.querySelectorAll('[data-fit]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.fit === state.fit)));
+    document.querySelector('[data-review-count="pending"]').textContent = state.reviewCounts?.pending ?? 0;
+    document.querySelectorAll('[data-review]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.review === state.review)));
   }
+  renderReviewStatus();
   const visible = state.failed ? [] : state.applications;
   const expanded = new Set([...elements.list.querySelectorAll('.application-card')].filter((card) => card.querySelector('details')?.open).map((card) => card.dataset.applicationId));
   elements.list.replaceChildren(...visible.map(renderCard));
@@ -944,6 +1031,7 @@ const requestDashboard = createDashboardLoader({
     state.generatedAt = summary.generatedAt;
     state.page = result.page; state.requestedPage = result.page; state.pageSize = result.pageSize; state.total = result.total;
     state.fitCounts = result.fitCounts;
+    state.reviewCounts = result.reviewCounts ?? {};
     state.failed = false;
     render();
     elements.empty.hidden = result.applications.length !== 0;
@@ -961,7 +1049,8 @@ function load(page = state.page) {
   window.clearTimeout(searchTimer);
   // Each view keeps its own fit: a flow node the flow's level, Preparing/Queue the role chips, the rest none.
   const fit = state.group.startsWith('flow-') ? currentFlowFit() : hasRoleControls(state.group) ? state.fit : 'all';
-  return requestDashboard({ group: state.group, query: elements.search.value, sort: state.sort, fit, page, pageSize: state.pageSize });
+  const review = hasRoleControls(state.group) ? state.review : 'all';
+  return requestDashboard({ group: state.group, query: elements.search.value, sort: state.sort, fit, review, page, pageSize: state.pageSize });
 }
 elements.previous.addEventListener('click', () => load(state.page - 1));
 elements.next.addEventListener('click', () => load(state.page + 1));
@@ -988,6 +1077,33 @@ document.querySelectorAll('[data-fit]').forEach((button) => button.addEventListe
   saveChoice('career-journal-role-fit', state.fit);
   load(1);
 }));
+document.querySelectorAll('[data-review]').forEach((button) => button.addEventListener('click', () => {
+  state.review = button.dataset.review;
+  saveChoice('career-journal-role-review', state.review);
+  load(1);
+}));
+elements.list.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-review-action]');
+  if (!button || state.reviewBusy) return undefined;
+  const { reviewAction: action, reviewId: id } = button.dataset;
+  if (action === 'ask-skip' || action === 'cancel') {
+    state.declining = action === 'ask-skip' ? id : null;
+    render();
+    if (action === 'ask-skip') [...document.querySelectorAll('[data-review-reason]')].find((input) => input.dataset.reviewReason === id)?.focus();
+    return undefined;
+  }
+  return reviewRole(id, action);
+});
+elements.list.addEventListener('keydown', (event) => {
+  const input = event.target.closest?.('[data-review-reason]');
+  if (!input || state.reviewBusy) return;
+  if (event.key === 'Enter') { event.preventDefault(); reviewRole(input.dataset.reviewReason, 'skip'); }
+  if (event.key === 'Escape') { state.declining = null; render(); }
+});
+elements.reviewStatusUndo.addEventListener('click', () => {
+  const id = elements.reviewStatusUndo.dataset.reviewId;
+  if (id && !state.reviewBusy) reviewRole(id, 'reset');
+});
 document.querySelectorAll('[data-flow-fit]').forEach((button) => button.addEventListener('click', () => {
   state.flowFit = button.dataset.flowFit;
   saveChoice('career-journal-flow-fit', state.flowFit);

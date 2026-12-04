@@ -224,7 +224,15 @@
               <button data-testid="fit-none" data-fit="none" type="button" aria-pressed="false"><span data-i18n="fitNone">Unrated</span><b data-fit-count="none">0</b></button>
             </div>
           </div>
+          <div class="role-control">
+            <span class="control-label" id="review-filter-label" data-i18n="reviewFilterLabel">Your review</span>
+            <div class="fit-chips" role="group" aria-labelledby="review-filter-label">
+              <button data-testid="review-all" data-review="all" type="button" aria-pressed="true"><span data-i18n="reviewAll">All</span></button>
+              <button data-testid="review-pending" data-review="pending" type="button" aria-pressed="false"><span data-i18n="reviewPending">To review</span><b data-review-count="pending">0</b></button>
+            </div>
+          </div>
         </div>
+        <p class="review-status" id="review-status" data-testid="review-status" role="status" hidden><span id="review-status-text"></span><button type="button" class="review-button is-quiet" id="review-status-undo" data-testid="review-status-undo" hidden></button></p>
 
         <nav class="pagination" aria-label="Pagination">
           <button id="previous-page" type="button" data-i18n="previousPage" disabled>Previous page</button>
@@ -266,6 +274,8 @@
         <span class="fit-badge"></span>
         <ul class="card-queue-facts"></ul>
       </div>
+
+      <div class="card-review" role="group" data-testid="card-review" hidden></div>
 
       <div class="card-skip" data-testid="card-skip" hidden>
         <span class="card-skip-label"></span>

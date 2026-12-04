@@ -371,6 +371,7 @@ test('summarizes queue facts for preparing cards and skip reasons for withdrawn 
     source: 'Greenhouse',
     check: { state: 'verified', at: '2026-10-01T09:00:00Z', label: 'Verified' },
     skipReason: null,
+    review: { state: 'pending', label: null, canDecide: true, canReset: false },
   });
 
   const manual = queueSummary(application({ id: 'manual', status: 'prepared' }), { locale: 'zh-CN', now, timeZone });
@@ -382,6 +383,7 @@ test('summarizes queue facts for preparing cards and skip reasons for withdrawn 
     source: null,
     check: { state: 'unverified', at: null, label: '尚未核实' },
     skipReason: null,
+    review: { state: null, label: null, canDecide: false, canReset: false },
   });
 
   const overdue = queueSummary(lead('overdue', { fit: 'medium', deadlineAt: '2026-09-30T23:59:00-04:00' }), { locale: 'zh-CN', now, timeZone });

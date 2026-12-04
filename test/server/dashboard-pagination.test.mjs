@@ -111,7 +111,7 @@ test('dashboard pagination handles empty, last/out-of-range pages, defaults and 
     assert.equal(result.applications.length, Math.min(expected, result.total));
   }
   const empty = dashboardPage(db, params({ query: 'no such result', page: 999 }), options);
-  assert.deepEqual({ ...empty, fitCounts: undefined }, { total: 0, page: 1, pageSize: 50, applications: [], fitCounts: undefined });
+  assert.deepEqual({ ...empty, fitCounts: undefined }, { total: 0, page: 1, pageSize: 50, applications: [], fitCounts: undefined, reviewCounts: { pending: 0 } });
   const last = dashboardPage(db, params({ pageSize: 7, page: 999 }), options);
   assert.equal(last.page, Math.ceil(last.total / 7));
   assert.equal(last.applications.length, last.total % 7 || 7);

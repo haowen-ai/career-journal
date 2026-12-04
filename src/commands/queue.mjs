@@ -26,8 +26,9 @@ import { normalizeText } from '../scan/text.mjs';
 import { configuredDecisionAdapters } from './email.mjs';
 import { profileOption } from './scan.mjs';
 import { answerContext, assertReasonCode, proposedFactFromOptions, reasonCodeFor, recordAnswer } from '../learning/answers.mjs';
+import { REVIEW_VIA, userReviewOf, userReviews } from '../domain/role-review-state.mjs';
 
-const usage = 'Usage: career-journal queue list [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor coordinator|user|apply|audit (default coordinator)] [--code <code> (with --actor audit or coordinator)] [--reason-code <code>] [--fact-id <id> --fact-statement <text> [--fact-polarity <p>] [--fact-value <json>]] (--reason-code and --fact-* with --actor user only; user and apply answers are recorded for review answers) | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--settle] [--json] | queue rescreen --only dedup [--apply] [--json] | queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]';
+const usage = 'Usage: career-journal queue list [--approved (only roles the user approved on the dashboard)] [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor coordinator|user|apply|audit (default coordinator)] [--code <code> (with --actor audit or coordinator)] [--reason-code <code>] [--fact-id <id> --fact-statement <text> [--fact-polarity <p>] [--fact-value <json>]] (--reason-code and --fact-* with --actor user only; user and apply answers are recorded for review answers) | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--settle] [--json] | queue rescreen --only dedup [--apply] [--json] | queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]';
 const FIT_ORDER = Object.freeze({ high: 0, medium: 1, low: 2 });
 
 const queueSelect = `SELECT id, company, role, job_url jobUrl, status, source, source_id sourceId, location,
@@ -180,7 +181,9 @@ export function programSiblings(db, { id = null, url = null } = {}, profile = nu
 // in-direction lead: leads added by hand never pass the delivery filter. Borderline titles are not demoted here.
 // A lead flagged suspected_duplicate:<application id> (plan 2026-11-10) shows suspectedDuplicateOf and is listed after
 // the clean leads: the coordinator compares its job id and text with those applications before an apply batch.
-export function listQueue(db, profile = null, { direction = null, companyAliases } = {}) {
+// approvedOnly (`queue list --approved`): only the leads the user approved with the dashboard's Apply button (12/04 ruling:
+// an apply batch takes only those). Every item carries userReview: 'approved', or null while the user has not decided.
+export function listQueue(db, profile = null, { direction = null, companyAliases, approvedOnly = false } = {}) {
   const statuses = ['prepared', ...SUBMITTED_STATUSES];
   const companyLoads = new Map();
   for (const { company, count } of db.prepare(`SELECT company, COUNT(*) count FROM applications
@@ -192,7 +195,9 @@ export function listQueue(db, profile = null, { direction = null, companyAliases
     WHERE p.application_id = ? AND p.merged_into IS NULL ORDER BY r.updated_at DESC, p.id LIMIT 1`);
   const programOf = programIndex(db, companyAliases);
   const flagsOf = (value) => { try { const list = JSON.parse(value ?? '[]'); return Array.isArray(list) ? list : []; } catch { return []; } };
+  const reviews = userReviews(db);
   return db.prepare(`${queueSelect} WHERE status = 'lead' AND skip_reason IS NULL`).all()
+    .filter((row) => !approvedOnly || reviews.get(row.id) === 'approved')
     .map((row) => {
       const reviewRow = reviewEvidence.get(row.id);
       const evidence = JSON.parse(reviewRow?.evidence_json ?? '{}');
@@ -200,6 +205,7 @@ export function listQueue(db, profile = null, { direction = null, companyAliases
       const program = programView(row.id, programOf(row), profile);
       const item = {
         ...row,
+        userReview: reviews.get(row.id) ?? null,
         locRank: locationRank(row.location, profile),
         companyLoad: companyLoads.get(companyKey(row.company, companyAliases)) ?? 0,
         tabHint: tabTitle({ company: row.company, needs: needsFromVerdict(evidence?.needs) }),
@@ -262,11 +268,21 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
   if (Object.values(factInput).some(present) && actor !== 'user') throw new Error('--fact-* options are only for --actor user');
   const explicitCode = present(input.reasonCode) ? assertReasonCode(input.reasonCode === true ? '' : String(input.reasonCode).trim()) : null;
   const proposedFact = proposedFactFromOptions(factInput);
+  // via 'dashboard': the user's Skip button (src/domain/role-review.mjs). The event keeps what the skip overwrote, so the
+  // dashboard can undo it exactly.
+  const via = input.via == null ? null : String(input.via);
+  if (via !== null && (via !== 'dashboard' || actor !== 'user' || !skip)) throw new Error('via dashboard is only for a user skip');
   const application = db.prepare('SELECT id, status, company FROM applications WHERE id = ?').get(id);
   if (!application) throw new Error('Application not found');
   if (application.status !== 'lead') throw new Error(`Application ${id} is not in the queue (status ${application.status})`);
   db.exec('BEGIN IMMEDIATE');
   try {
+    const hasReviews = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviews'").get();
+    const previous = via ? {
+      ...(({ verified_at: verifiedAt, stage }) => ({ verifiedAt: verifiedAt ?? null, stage: stage ?? null }))(db.prepare('SELECT verified_at, stage FROM applications WHERE id = ?').get(id)),
+      reviews: hasReviews ? db.prepare(`SELECT r.posting_id postingId, r.state, r.decision, r.code, r.hold_owner holdOwner, r.hold_since holdSince,
+        r.next_due nextDue FROM reviews r JOIN postings p ON p.id = r.posting_id WHERE p.application_id = ? ORDER BY r.posting_id`).all(id) : [],
+    } : null;
     db.prepare(`UPDATE applications SET verified_at = ?, deadline_at = COALESCE(?, deadline_at), skip_reason = ?, updated_at = ?
       WHERE id = ?`).run(now, deadline, skip ? reason : null, now, id);
     const funnel = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviews'").get();
@@ -304,7 +320,8 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
       note: reason,
       // explicitActor: the caller named the actor (from 2026-11-17). A queue-verify skip with actor user and no such mark was
       // written by the old default actor, which `queue reopen` may treat as a rule skip; an explicit user skip never.
-      source: { kind: 'queue-verify', actor, ...(input.actor == null || input.actor === true ? {} : { explicitActor: true }), result, reason, ...(code ? { code } : {}), ...(deadline ? { deadline } : {}) },
+      source: { kind: 'queue-verify', actor, ...(input.actor == null || input.actor === true ? {} : { explicitActor: true }), result, reason, ...(code ? { code } : {}), ...(deadline ? { deadline } : {}),
+        ...(via ? { via, previous } : {}) },
       statusAfter: skip ? 'withdrawn' : null,
     }, { withinTransaction: true });
     db.exec('COMMIT');
@@ -395,10 +412,13 @@ export async function gatePolicy(home) {
 // A lead the user or an apply session has spoken for is never withdrawn by a rule. The selection already leaves out
 // skip_owner user/legacy; this covers what is only visible on the row's history. Such a row is listed (`protected`),
 // not counted as a violation: nothing here may act on it.
+// The dashboard's review buttons count by their current state only (an approval protects until it is reset), not by history.
 const USER_ACTOR_EVENT = `SELECT 1 FROM application_events WHERE application_id=? AND json_valid(source_json)
-  AND (json_extract(source_json,'$.actor') IN ('user','apply') OR json_extract(source_json,'$.kind')='user') LIMIT 1`;
+  AND (json_extract(source_json,'$.actor') IN ('user','apply') OR json_extract(source_json,'$.kind')='user')
+  AND COALESCE(json_extract(source_json,'$.via'),'')<>'${REVIEW_VIA}' LIMIT 1`;
 function protectedLead(db, app, posting) {
   if (app.applied_at) return 'applied';
+  if (userReviewOf(db, app.id) === 'approved') return 'user_decision';
   if (posting && userDecided(db, { posting_id: posting.id, application_id: app.id, code: posting.review_code })) return 'user_decision';
   return db.prepare(USER_ACTOR_EVENT).get(app.id) ? 'user_event' : null;
 }
@@ -733,7 +753,8 @@ export async function queueCommand(parsed, io, runtime = {}) {
     }
     if (parsed.subcommand === 'list') {
       const direction = await loadDirectionRules(path.join(path.resolve(home), '.career-journal', 'profile'));
-      const items = listQueue(context.db, { ...profile, timezone: context.config.timezone }, { direction, companyAliases: (await gatePolicy(home)).companyAliases });
+      const items = listQueue(context.db, { ...profile, timezone: context.config.timezone }, { direction, companyAliases: (await gatePolicy(home)).companyAliases,
+        approvedOnly: parsed.options.approved === true });
       if (parsed.options.json) io.out(JSON.stringify(items, null, 2));
       else for (const item of items) {
         io.out([item.fit ?? '-', item.deadlineAt ?? '-', item.location ?? '-', item.company, item.role, item.id].join('\t'));

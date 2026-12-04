@@ -192,6 +192,37 @@ export function queueApplications(applications) {
 export const ROLE_SORTS = Object.freeze(['deadline', 'fit', 'newest']);
 export const FIT_FILTERS = Object.freeze(['all', 'high', 'medium', 'low', 'none']);
 
+// The user's review of a queued role (12/04 ruling): every lead gets Apply / Skip buttons until the user decides.
+// `review: 'pending'` keeps the leads with no decision yet. userReview comes from the server: 'approved', 'declined' or null.
+export const REVIEW_FILTERS = Object.freeze(['all', 'pending']);
+
+export function needsUserReview(application) {
+  return String(application?.status ?? '').toLowerCase() === 'lead' && application?.skipReason == null && !application?.userReview;
+}
+
+export function reviewCounts(applications) {
+  return { pending: (applications ?? []).filter(needsUserReview).length };
+}
+
+const reviewCopy = {
+  en: { approved: 'Approved to apply', declined: 'Skipped by you' },
+  'zh-CN': { approved: '已同意投', declined: '已不投' },
+};
+
+export function reviewLabel(state, locale = 'en') {
+  return reviewCopy[locale === 'zh-CN' ? 'zh-CN' : 'en'][state] ?? null;
+}
+
+// What the card offers: Apply / Skip while pending, a chip and Undo once decided. A skip the user made elsewhere has none.
+function reviewState(application, locale) {
+  const status = String(application?.status ?? '').toLowerCase();
+  let state = null;
+  if (application?.userReview === 'approved' && preparingStatuses.has(status) && application?.skipReason == null) state = 'approved';
+  else if (application?.userReview === 'declined' && status === 'withdrawn') state = 'declined';
+  else if (needsUserReview(application)) state = 'pending';
+  return { state, label: state === 'pending' ? null : reviewLabel(state, locale), canDecide: state === 'pending', canReset: state === 'approved' || state === 'declined' };
+}
+
 export function hasRoleControls(group) {
   return group === 'preparing' || group === 'queue';
 }
@@ -411,7 +442,7 @@ function matchesFilter(application, group) {
 
 // In the Preparing and Queue views and on a flow node, `fit` keeps one fit level and `sort` picks
 // the order. Without `sort`, the Queue view keeps the `queue list` order.
-export function filterApplications(applications, { group = 'all', query = '', sort = null, fit = 'all', now = Date.now() } = {}) {
+export function filterApplications(applications, { group = 'all', query = '', sort = null, fit = 'all', review = 'all', now = Date.now() } = {}) {
   const normalized = String(query).trim().toLocaleLowerCase('en');
   const visible = (applications ?? []).filter((application) => {
     const matchesGroup = matchesFilter(application, group);
@@ -423,7 +454,7 @@ export function filterApplications(applications, { group = 'all', query = '', so
   // A flow node keeps the flow's fit level (2026-12-03); its order is unchanged.
   if (String(group).startsWith('flow-')) return visible.filter((application) => matchesFit(application, fit));
   if (!hasRoleControls(group)) return visible;
-  const fitted = visible.filter((application) => matchesFit(application, fit));
+  const fitted = visible.filter((application) => matchesFit(application, fit) && (review !== 'pending' || needsUserReview(application)));
   if (sort) return sortRoles(fitted, sort, { now });
   return group === 'queue' ? fitted.sort(compareQueueApplications) : fitted;
 }
@@ -497,6 +528,7 @@ export function queueSummary(application, { locale = 'en', now = Date.now(), tim
     source: sourceName(application.source),
     check: { state: application.verifiedAt ? 'verified' : 'unverified', at: application.verifiedAt || null, label: postingCheckLabel(application, locale) },
     skipReason,
+    review: reviewState(application, locale),
   };
 }
 

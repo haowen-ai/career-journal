@@ -29,5 +29,11 @@ export function assertReviewRestore(from, to, { actor, lastActor, automated = fa
   return true;
 }
 
+// The dashboard's Undo of the user's own Skip (src/domain/role-review.mjs): the user's withdrawal goes back to the queue.
+export function assertUserReviewUndo(from, to, { skipOwner }) {
+  if (from !== 'withdrawn' || to !== 'lead' || skipOwner !== 'user') throw new Error('Invalid review undo');
+  return true;
+}
+
 export const applicationStatuses = Object.freeze([...transitions.keys()]);
 

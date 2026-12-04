@@ -2,6 +2,8 @@ import * as dashboardModel from '../../web/dashboard-model.js';
 import { createApplication, listApplications } from '../commands/application.mjs';
 import { recordEvent } from '../domain/events.mjs';
 import { compareTasksByDue, getTask, listTasks, setTaskStatus } from '../domain/tasks.mjs';
+import { approveRole, declineRole, resetRoleReview } from '../domain/role-review.mjs';
+import { userReviewSql } from '../domain/role-review-state.mjs';
 import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -49,7 +51,7 @@ export async function readJson(request) {
 const applicationSelect = `SELECT id, company, role, external_id externalId, job_url jobUrl, status,
     stage, applied_at appliedAt, created_at createdAt, updated_at updatedAt,
     source, location, posted_at postedAt, deadline_at deadlineAt, fit, fit_confidence fitConfidence,
-    fit_note fitNote, verified_at verifiedAt, skip_reason skipReason FROM applications`;
+    fit_note fitNote, verified_at verifiedAt, skip_reason skipReason, ${userReviewSql('applications.id')} userReview FROM applications`;
 
 function applicationDetail(db, id) {
   const application = db.prepare(`${applicationSelect} WHERE id = ?`).get(id);
@@ -82,7 +84,7 @@ function dashboardApplication(detail) {
 }
 
 function dashboardApplications(db) {
-  const visible = "status != 'withdrawn' OR applied_at IS NOT NULL";
+  const visible = visibleSql('applications.id');
   const applications = db.prepare(`${applicationSelect} WHERE ${visible}
     ORDER BY company COLLATE NOCASE, role COLLATE NOCASE, id`).all();
   if (!applications.length) return [];
@@ -190,6 +192,8 @@ function proposalError(response, error) {
   }
   throw error;
 }
+
+const REVIEW_DECISIONS = new Set(['apply', 'skip', 'reset']);
 
 function badRequest(message) {
   return Object.assign(new Error(message), { status: 400 });
@@ -308,6 +312,20 @@ export async function handleApi(request, response, url, { db, config, artifactRo
     sendJson(response, 200, recordEvent(db, { ...input, applicationId: decodeURIComponent(eventMatch[1]) }));
     return true;
   }
+  // The Preparing card's Apply / Skip / Undo buttons (src/domain/role-review.mjs). Same write rules as every POST here:
+  // loopback Host and Origin, a JSON body (src/server/app.mjs).
+  const reviewMatch = url.pathname.match(/^\/api\/applications\/([^/]+)\/review$/);
+  if (reviewMatch && request.method === 'POST') {
+    const id = decodeURIComponent(reviewMatch[1]);
+    const input = await readJson(request);
+    if (!REVIEW_DECISIONS.has(input?.decision)) throw badRequest(`decision must be one of ${[...REVIEW_DECISIONS].join(', ')}`);
+    if (input.reason != null && typeof input.reason !== 'string') throw badRequest('reason must be text');
+    const now = new Date().toISOString();
+    const result = input.decision === 'apply' ? approveRole(db, { id, now })
+      : input.decision === 'skip' ? declineRole(db, { id, reason: input.reason ?? '', now }) : resetRoleReview(db, { id, now });
+    sendJson(response, 200, { ok: true, ...result });
+    return true;
+  }
   const detailMatch = url.pathname.match(/^\/api\/applications\/([^/]+)$/);
   if (detailMatch && request.method === 'GET') {
     const detail = applicationDetail(db, decodeURIComponent(detailMatch[1]));
@@ -319,7 +337,13 @@ export async function handleApi(request, response, url, { db, config, artifactRo
 }
 
 const dashboardSqlReady = new WeakSet();
-const visibleDashboard = "status != 'withdrawn' OR applied_at IS NOT NULL";
+// Withdrawn roles that were never sent stay off the dashboard, except a role the user skipped with the card's Skip button
+// while that skip stands: it is listed under Screened out with an Undo (src/domain/role-review.mjs).
+function visibleSql(idColumn) {
+  return `(status != 'withdrawn' OR applied_at IS NOT NULL OR ${userReviewSql(idColumn)} = 'declined')`;
+}
+const visibleDashboard = visibleSql('applications.id');
+const visibleDashboardA = visibleSql('a.id');
 
 function dashboardSqlFunctions(db) {
   if (dashboardSqlReady.has(db)) return;
@@ -360,7 +384,7 @@ export function dashboardIndex(db, { aiPlatforms = [] } = {}) {
       MAX(kind = 'interview' AND status = 'open' AND COALESCE(due_at, '') = '') openInterviewUndated
       FROM application_tasks GROUP BY application_id)
     SELECT a.id, company, role, external_id externalId, status, applied_at appliedAt,
-      created_at createdAt, skip_reason skipReason, fit, posted_at postedAt, deadline_at deadlineAt,
+      created_at createdAt, skip_reason skipReason, fit, posted_at postedAt, deadline_at deadlineAt, ${userReviewSql('a.id')} userReview,
       COALESCE(e.submitted, 0) OR COALESCE(r.submitted, 0) submitted,
       NULLIF(MIN(COALESCE(NULLIF(e.submittedTime, 0), 9e15), COALESCE(r.submittedTime, 9e15)), 9e15) submittedTime,
       COALESCE(t.open, 0) open,
@@ -371,7 +395,7 @@ export function dashboardIndex(db, { aiPlatforms = [] } = {}) {
       MAX(0, dashboard_time(updated_at), COALESCE(e.activity, 0), COALESCE(r.activity, 0)) latestActivity
     FROM applications a LEFT JOIN e ON e.application_id = a.id
     LEFT JOIN r ON r.application_id = a.id LEFT JOIN t ON t.application_id = a.id
-    WHERE ${visibleDashboard} ORDER BY company COLLATE NOCASE, role COLLATE NOCASE, a.id`).all();
+    WHERE ${visibleDashboardA} ORDER BY company COLLATE NOCASE, role COLLATE NOCASE, a.id`).all();
   // AI talent platforms: exact company name, ignoring case and outer spaces.
   const platforms = new Set(aiPlatforms.map((name) => String(name).trim().toLowerCase()));
   const flags = ['reachedAssessment', 'reachedInterview', 'openAssessment', 'openInterviewDated', 'openInterviewUndated'];
@@ -436,12 +460,15 @@ export function dashboardPage(db, params, { now = Date.now(), aiPlatforms = [] }
   const query = params.get('query') || '';
   const sort = params.get('sort') || null;
   const fit = params.get('fit') || 'all';
-  const counts = dashboardModel.fitCounts(dashboardModel.filterApplications(applications, { group, query, now }));
-  const filtered = dashboardModel.filterApplications(applications, { group, query, sort, fit, now });
+  const review = params.get('review') || 'all';
+  // Each chip row counts what clicking it would show under the other row's choice.
+  const counts = dashboardModel.fitCounts(dashboardModel.filterApplications(applications, { group, query, review, now }));
+  const reviewCounts = dashboardModel.reviewCounts(dashboardModel.filterApplications(applications, { group, query, fit, now }));
+  const filtered = dashboardModel.filterApplications(applications, { group, query, sort, fit, review, now });
   const pageSize = Math.min(200, positivePage(params.get('pageSize'), 50));
   const page = Math.min(positivePage(params.get('page'), 1), Math.max(1, Math.ceil(filtered.length / pageSize)));
   const ids = filtered.slice((page - 1) * pageSize, page * pageSize).map((item) => item.id);
-  return { total: filtered.length, page, pageSize, fitCounts: counts, applications: dashboardPageDetails(db, ids) };
+  return { total: filtered.length, page, pageSize, fitCounts: counts, reviewCounts, applications: dashboardPageDetails(db, ids) };
 }
 
 // Evidence thresholds for the fit comparison come from config `learning.evidence`; these defaults match it.
@@ -470,7 +497,7 @@ export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPla
     SELECT a.id, company, role, status, skip_reason skipReason, fit, fit_note fitNote, location,
       deadline_at deadlineAt, posted_at postedAt, created_at createdAt, verified_at verifiedAt, job_url jobUrl,
       reviews.review FROM applications a LEFT JOIN reviews ON reviews.application_id = a.id
-    WHERE (${visibleDashboard}) AND lower(status) IN ('lead', 'prepared') AND skip_reason IS NULL`).all();
+    WHERE ${visibleDashboardA} AND lower(status) IN ('lead', 'prepared') AND skip_reason IS NULL`).all();
   const waitingMap = new Map(waiting.map(({ review, ...item }) => [item.id, { ...item, events: review ? [JSON.parse(review)] : [] }]));
   const orderedWaiting = index.filter((item) => waitingMap.has(item.id)).map((item) => waitingMap.get(item.id));
   const stats = dashboardModel.applicationStats(index);

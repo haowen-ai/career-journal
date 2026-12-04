@@ -147,7 +147,7 @@ img { display: block; }
 .card-task-item .event-note { margin: 6px 0 0; }
 .card-task-item.is-completed strong { color: #6a8087; }
 .card-queue { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0 27px 18px; }
-.card-queue[hidden], .card-skip[hidden] { display: none; }
+.card-queue[hidden], .card-skip[hidden], .card-review[hidden], .review-status[hidden] { display: none; }
 .fit-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid transparent; border-radius: 6px; font-size: 9.5px; font-weight: 650; line-height: 1.3; white-space: nowrap; }
 .fit-badge::before { width: 5px; height: 5px; content: ""; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
 .fit-high { color: #287f6c; background: #e8f5ed; }
@@ -472,3 +472,27 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 27px
 .decision-button.is-quiet { border-color: transparent; color: var(--muted); }
 .decision-button:focus-visible, .decision-note:focus-visible { outline: 3px solid #168a7830; outline-offset: 2px; }
 @media (max-width: 640px) { .decisions-section { padding-top: 28px; } .decision-button { flex: 1 1 100%; } }
+
+/* The user's review of a queued role: Apply / Skip while pending, a chip and Undo once decided (12/04). */
+.card-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 27px 18px; }
+.card-review-label { color: var(--muted); font-size: 9.5px; font-weight: 700; }
+.review-chip { padding: 3px 10px; border: 1px solid var(--line); border-radius: 20px; font-size: 10.5px; font-weight: 700; }
+.review-chip.is-approved { border-color: #cbded5; color: #1c695b; background: #e0efe8; }
+.review-chip.is-declined { border-color: #e3cdd6; color: #7d5a6c; background: #f7eef1; }
+.review-button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); font-size: 11.5px; font-weight: 650; cursor: pointer; }
+.review-button:hover { background: #e8eeec; }
+.review-button.is-apply { border-color: #1c695b; color: #fff; background: #1c695b; }
+.review-button.is-apply:hover { background: #17594d; }
+.review-button.is-skip { border-color: #d8bccb; color: #7d5a6c; }
+.review-button.is-quiet { border-color: transparent; color: var(--muted); background: transparent; text-decoration: underline dotted; text-underline-offset: 3px; }
+.review-button:disabled { opacity: .55; cursor: wait; }
+.review-button:focus-visible, .review-reason:focus-visible { outline: 3px solid #168a7830; outline-offset: 2px; }
+.review-reason { flex: 1 1 220px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); font-size: 11.5px; }
+.review-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--paper); font-size: 11.5px; }
+.review-status.is-error { border-color: #e3c4bf; color: var(--overdue); }
+@media (max-width: 720px) {
+  .card-review { margin: 0 18px 16px; }
+  .card-review-label { flex-basis: 100%; }
+  .review-button.is-apply, .review-button.is-skip { flex: 1 1 35%; }
+  .review-reason { flex-basis: 100%; }
+}
