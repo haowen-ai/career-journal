@@ -8,7 +8,7 @@ Job hunting is hard, and much of it is out of your hands. Not getting an offer o
 
 ![Job-search funnel: of all postings seen, about 7% pass rule filters and about 0.3% fit; agents then fill 10 forms in about 5 minutes](docs/assets/funnel.en.svg)
 
-In one person's search, roughly 3 in every 1,000 postings were worth applying to. You cannot change the bottom of the funnel, but you can make the top much wider and spend your own time only on what fits.
+In one person's search, roughly 3 in every 1,000 postings were worth applying to (a rough estimate; your criteria and numbers will differ). You cannot change the bottom of the funnel, but you can make the top much wider and spend your own time only on what fits.
 
 1. **Seeing new openings.** Often you miss a job not because you were not good enough, but because you never saw the posting, or saw it after it closed. CAREER JOURNAL scans the official career sites of the companies you choose every night and shows what is new.
 2. **Applying where you fit.** Mass-applying wastes your time and the recruiter's. An AI compares every posting with your resume and your own rules, rates fit high, medium, or low, and asks you when it is not sure.
