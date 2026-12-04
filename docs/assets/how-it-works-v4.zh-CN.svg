@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="1228" viewBox="0 0 880 1228">
+<style>text{font-family:-apple-system,"PingFang SC",sans-serif}.h{font-size:14px;font-weight:600}.s{font-size:12px}.lab{font-size:12px;fill:#59636e}
+.ai rect{fill:#E1F5EE;stroke:#1D9E75}.ai .h{fill:#085041}.ai .s{fill:#0F6E56}.you rect{fill:#EEEDFE;stroke:#7F77DD}.you .h{fill:#3C3489}.you .s{fill:#534AB7}
+.rec rect{fill:#F1EFE8;stroke:#B4B2A9}.rec .h{fill:#2C2C2A}.rec .s{fill:#5F5E5A}rect{stroke-width:1}.plan rect{stroke-width:2;stroke-dasharray:6 4}
+.ln{fill:none;stroke:#888780;stroke-width:1.3}.dash{stroke-dasharray:5 4}.night{fill:none;stroke:#5DCAA5;stroke-dasharray:6 5}.nt{font-size:14px;font-weight:600;fill:#0F6E56}
+.l1{font-size:13px;font-weight:600;fill:#993C1D}.l2{font-size:13px;font-weight:600;fill:#185FA5}.zone{fill:none;stroke-width:1.2;stroke-dasharray:3 4}</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#888780" stroke-width="1.5" stroke-linecap="round"/></marker></defs>
+<rect class="night" x="24" y="24" width="832" height="390" rx="14"/><text class="nt" x="44" y="52">每晚自动运行</text>
+<g class="ai"><rect x="420" y="40" width="22" height="14" rx="3"/></g><text class="lab" x="448" y="51">AI 步骤</text>
+<g class="you"><rect x="535" y="40" width="22" height="14" rx="7"/></g><text class="lab" x="563" y="51">你的步骤</text>
+<g class="rec"><rect x="637" y="40" width="22" height="14" rx="3"/></g><text class="lab" x="665" y="51">记录</text>
+<g class="rec plan"><rect x="713" y="40" width="22" height="14" rx="3"/></g><text class="lab" x="741" y="51">待开发</text>
+<rect class="zone" x="316" y="508" width="258" height="672" rx="12" stroke="#D85A30"/>
+<rect class="zone" x="586" y="766" width="258" height="328" rx="12" stroke="#378ADD"/>
+<text class="l1" x="326" y="1200">循环 1：偏好学习</text>
+<text class="l2" x="596" y="1114">循环 2：结果反馈</text>
+<g class="ai"><rect x="60" y="84" width="230" height="52" rx="8"/><text class="h" x="175" y="106" text-anchor="middle">扫描官方招聘网站</text><text class="s" x="175" y="124" text-anchor="middle">按你的条件</text></g>
+<g class="ai"><rect x="60" y="170" width="230" height="52" rx="8"/><text class="h" x="175" y="192" text-anchor="middle">逐个读取官方岗位页</text><text class="s" x="175" y="210" text-anchor="middle">以官方页面为准</text></g>
+<g class="ai"><rect x="60" y="256" width="230" height="52" rx="8"/><text class="h" x="175" y="278" text-anchor="middle">资格：能不能投？</text><text class="s" x="175" y="296" text-anchor="middle">对照你的个人事实</text></g>
+<g class="ai"><rect x="60" y="342" width="230" height="52" rx="8"/><text class="h" x="175" y="364" text-anchor="middle">匹配度评级</text><text class="s" x="175" y="382" text-anchor="middle">高 / 中 / 低</text></g>
+<g class="rec"><rect x="330" y="256" width="230" height="52" rx="8"/><text class="h" x="445" y="278" text-anchor="middle">不符合</text><text class="s" x="445" y="296" text-anchor="middle">保留原因</text></g>
+<g class="rec"><rect x="330" y="342" width="230" height="52" rx="8"/><text class="h" x="445" y="364" text-anchor="middle">不确定</text><text class="s" x="445" y="382" text-anchor="middle">留给你判断</text></g>
+<g class="ai"><rect x="600" y="84" width="230" height="52" rx="8"/><text class="h" x="715" y="106" text-anchor="middle">只读检查邮件</text><text class="s" x="715" y="124" text-anchor="middle">测评、面试、拒信</text></g>
+<g class="ai"><rect x="600" y="170" width="230" height="52" rx="8"/><text class="h" x="715" y="192" text-anchor="middle">把每封回复</text><text class="s" x="715" y="210" text-anchor="middle">对应到具体申请</text></g>
+<g class="rec"><rect x="60" y="428" width="230" height="52" rx="8"/><text class="h" x="175" y="450" text-anchor="middle">待投队列</text><text class="s" x="175" y="468" text-anchor="middle">按匹配度排序</text></g>
+<g class="you"><rect x="330" y="428" width="230" height="52" rx="26"/><text class="h" x="445" y="450" text-anchor="middle">你：确认能不能投</text><text class="s" x="445" y="468" text-anchor="middle">投或不投，写一句原因</text></g>
+<g class="you"><rect x="60" y="514" width="230" height="52" rx="26"/><text class="h" x="175" y="536" text-anchor="middle">你：选要投的岗位</text><text class="s" x="175" y="554" text-anchor="middle">没选的留在队列里</text></g>
+<g class="rec"><rect x="330" y="514" width="230" height="52" rx="8"/><text class="h" x="445" y="536" text-anchor="middle">你的回答记录</text><text class="s" x="445" y="554" text-anchor="middle">答案和原因都记下</text></g>
+<g class="ai"><rect x="60" y="600" width="230" height="52" rx="8"/><text class="h" x="175" y="622" text-anchor="middle">AI 填写申请表</text><text class="s" x="175" y="640" text-anchor="middle">在你自己的浏览器里</text></g>
+<g class="you"><rect x="60" y="686" width="230" height="52" rx="26"/><text class="h" x="175" y="708" text-anchor="middle">你：核对后提交</text><text class="s" x="175" y="726" text-anchor="middle">登录、验证码也由你来</text></g>
+<g class="ai plan"><rect x="330" y="772" width="230" height="52" rx="8"/><text class="h" x="445" y="794" text-anchor="middle">反复出现的偏好？</text><text class="s" x="445" y="812" text-anchor="middle">出现 3 次以上才提议</text></g>
+<g class="ai plan"><rect x="330" y="858" width="230" height="52" rx="8"/><text class="h" x="445" y="880" text-anchor="middle">AI 起草一条窄规则</text><text class="s" x="445" y="898" text-anchor="middle">原文 + 影响预览</text></g>
+<g class="you plan"><rect x="330" y="944" width="230" height="52" rx="26"/><text class="h" x="445" y="966" text-anchor="middle">你：确认这条规则？</text><text class="s" x="445" y="984" text-anchor="middle">不确认就只留在历史里</text></g>
+<g class="rec"><rect x="330" y="1030" width="230" height="52" rx="8"/><text class="h" x="445" y="1052" text-anchor="middle">你的资料和规则</text><text class="s" x="445" y="1070" text-anchor="middle">只存在你的电脑上</text></g>
+<g class="ai plan"><rect x="330" y="1116" width="230" height="52" rx="8"/><text class="h" x="445" y="1138" text-anchor="middle">只重判受影响的岗位</text><text class="s" x="445" y="1156" text-anchor="middle">下一晚生效</text></g>
+<g class="rec"><rect x="600" y="772" width="230" height="52" rx="8"/><text class="h" x="715" y="794" text-anchor="middle">申请记录</text><text class="s" x="715" y="812" text-anchor="middle">每份申请一条</text></g>
+<g class="rec"><rect x="600" y="858" width="230" height="52" rx="8"/><text class="h" x="715" y="880" text-anchor="middle">看板</text><text class="s" x="715" y="898" text-anchor="middle">各匹配度的面试率</text></g>
+<g class="ai plan"><rect x="600" y="944" width="230" height="52" rx="8"/><text class="h" x="715" y="966" text-anchor="middle">证据够不够？</text><text class="s" x="715" y="984" text-anchor="middle">样本量、还没回复的</text></g>
+<g class="you"><rect x="600" y="1030" width="230" height="52" rx="26"/><text class="h" x="715" y="1052" text-anchor="middle">你：要改规则吗？</text><text class="s" x="715" y="1070" text-anchor="middle">要改就走同样的起草</text></g>
+<path d="M175 136V168" class="ln" marker-end="url(#a)"/>
+<path d="M175 222V254" class="ln" marker-end="url(#a)"/>
+<path d="M175 308V340" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="183" y="327" text-anchor="start">符合</text>
+<path d="M290 272H328" class="ln" marker-end="url(#a)"/>
+<path d="M290 294H305V368H328" class="ln" marker-end="url(#a)"/>
+<path d="M175 394V426" class="ln" marker-end="url(#a)"/>
+<path d="M445 394V426" class="ln" marker-end="url(#a)"/>
+<path d="M330 454H316V380H292" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="312" y="448" text-anchor="end">投</text>
+<path d="M445 480V512" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="437" y="500" text-anchor="end">每个答案和原因都记下</text>
+<path d="M175 480V512" class="ln" marker-end="url(#a)"/>
+<path d="M175 566V598" class="ln" marker-end="url(#a)"/>
+<path d="M175 652V684" class="ln" marker-end="url(#a)"/>
+<path d="M715 136V168" class="ln" marker-end="url(#a)"/>
+<path d="M765 222V770" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="757" y="497" text-anchor="end">更新状态</text>
+<path d="M290 712H665V770" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="298" y="705" text-anchor="start">新建</text>
+<path d="M445 566V770" class="ln dash" marker-end="url(#a)"/>
+<text class="lab" x="453" y="586" text-anchor="start">偏好</text>
+<g class="ai plan"><rect x="60" y="858" width="230" height="52" rx="8"/><text class="h" x="175" y="880" text-anchor="middle">这是关于你的事实吗？</text><text class="s" x="175" y="898" text-anchor="middle">比如毕业时间、签证</text></g>
+<g class="you plan"><rect x="60" y="944" width="230" height="52" rx="26"/><text class="h" x="175" y="966" text-anchor="middle">你：确认存进资料？</text><text class="s" x="175" y="984" text-anchor="middle">答一次就够，以后不再问</text></g>
+<path d="M330 552H302V884H292" class="ln dash" marker-end="url(#a)"/>
+<text class="lab" x="297" y="798" text-anchor="end">事实</text>
+<path d="M175 910V942" class="ln" marker-end="url(#a)"/>
+<path d="M175 996V1056H328" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="183" y="1016" text-anchor="start">确认</text>
+<path d="M445 824V856" class="ln" marker-end="url(#a)"/>
+<path d="M445 910V942" class="ln" marker-end="url(#a)"/>
+<path d="M445 996V1028" class="ln" marker-end="url(#a)"/>
+<text class="lab" x="453" y="1016" text-anchor="start">确认</text>
+<path d="M445 1082V1114" class="ln" marker-end="url(#a)"/>
+<path d="M715 824V856" class="ln" marker-end="url(#a)"/>
+<path d="M715 910V942" class="ln" marker-end="url(#a)"/>
+<path d="M715 996V1028" class="ln" marker-end="url(#a)"/>
+<path d="M600 1056H580V884H562" class="ln dash" marker-end="url(#a)"/>
+<path d="M330 1142H40V282H58" class="ln dash" marker-end="url(#a)"/>
+<path d="M40 368H58" class="ln dash" marker-end="url(#a)"/>
+</svg>

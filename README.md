@@ -49,9 +49,13 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 
 ## How it works: what the AI does, where you step in
 
-![How it works: nightly AI steps, your steps, and how only lasting preferences become rules](docs/assets/how-it-works-v3.en.svg)
+![How it works: nightly AI steps, your steps, and the two learning loops; dashed boxes are still in development](docs/assets/how-it-works-v4.en.svg)
 
-The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Purple rounded boxes are your steps, green boxes run without you, and gray boxes are records. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Eligibility (can you apply?) and fit (how well it matches) are separate checks. When you resolve an unclear role yourself, it still gets a fit rating before it joins the queue, marked as your call. A reason becomes a rule only when you say so; one-off reasons stay in the history. The dashboard shows which fit level leads to interviews, but you decide whether a pattern is real before you change a rule, so the next night judges the way you would.
+> **Still in development:** the dashed boxes are being built now. Everything with a solid border works today.
+
+The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Purple rounded boxes are your steps, green boxes run without you, and gray boxes are records. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Eligibility (can you apply?) and fit (how well it matches) are separate checks. When you resolve an unclear role yourself, it still gets a fit rating before it joins the queue, marked as your call.
+
+Two loops make the next night judge more like you. Loop 1 learns from your answers: a fact about you (such as your graduation date or visa) is saved to your profile once you confirm it, so you are not asked again; a preference that recurs is drafted into a narrow rule with a preview of which roles it would change, and it becomes a rule only when you confirm it. Loop 2 learns from outcomes: the dashboard shows which fit level leads to interviews and whether there is enough evidence yet, and you decide whether to change a rule. After a confirmed change, only the affected roles are re-checked the next night.
 
 ## Built for Agent workflows
 
