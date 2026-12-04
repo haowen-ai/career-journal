@@ -25,8 +25,9 @@ import { submittedApplicationIndex, submittedDuplicate, submittedKeysOf, identit
 import { normalizeText } from '../scan/text.mjs';
 import { configuredDecisionAdapters } from './email.mjs';
 import { profileOption } from './scan.mjs';
+import { answerContext, assertReasonCode, proposedFactFromOptions, reasonCodeFor, recordAnswer } from '../learning/answers.mjs';
 
-const usage = 'Usage: career-journal queue list [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor coordinator|user|apply|audit (default coordinator)] [--code <code> (with --actor audit or coordinator)] | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--settle] [--json] | queue rescreen --only dedup [--apply] [--json] | queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]';
+const usage = 'Usage: career-journal queue list [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor coordinator|user|apply|audit (default coordinator)] [--code <code> (with --actor audit or coordinator)] [--reason-code <code>] [--fact-id <id> --fact-statement <text> [--fact-polarity <p>] [--fact-value <json>]] (--reason-code and --fact-* with --actor user only; user and apply answers are recorded for review answers) | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--settle] [--json] | queue rescreen --only dedup [--apply] [--json] | queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]';
 const FIT_ORDER = Object.freeze({ high: 0, medium: 1, low: 2 });
 
 const queueSelect = `SELECT id, company, role, job_url jobUrl, status, source, source_id sourceId, location,
@@ -254,7 +255,14 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
   const automated = actor === 'audit' || actor === 'coordinator';
   const code = given ?? (actor === 'coordinator' && skip ? COORDINATOR_SKIP_CODE : null);
   const userOwned = actor === 'user' || actor === 'apply';
-  const application = db.prepare('SELECT id, status FROM applications WHERE id = ?').get(id);
+  // The answer log (plan loop-1203): the user's reason code and a lasting fact come only from the user.
+  const present = (value) => value !== undefined && value !== null;
+  if (present(input.reasonCode) && actor !== 'user') throw new Error('--reason-code is only for --actor user');
+  const factInput = { factId: input.factId, factStatement: input.factStatement, factPolarity: input.factPolarity, factValue: input.factValue };
+  if (Object.values(factInput).some(present) && actor !== 'user') throw new Error('--fact-* options are only for --actor user');
+  const explicitCode = present(input.reasonCode) ? assertReasonCode(input.reasonCode === true ? '' : String(input.reasonCode).trim()) : null;
+  const proposedFact = proposedFactFromOptions(factInput);
+  const application = db.prepare('SELECT id, status, company FROM applications WHERE id = ?').get(id);
   if (!application) throw new Error('Application not found');
   if (application.status !== 'lead') throw new Error(`Application ${id} is not in the queue (status ${application.status})`);
   db.exec('BEGIN IMMEDIATE');
@@ -262,10 +270,16 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
     db.prepare(`UPDATE applications SET verified_at = ?, deadline_at = COALESCE(?, deadline_at), skip_reason = ?, updated_at = ?
       WHERE id = ?`).run(now, deadline, skip ? reason : null, now, id);
     const funnel = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviews'").get();
+    const answerLog = userOwned && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_answers'").get();
+    const answer = (context, postingId, reviewLogId) => recordAnswer(db, { postingId, applicationId: id, source: 'queue_verify', actor,
+      decision: skip ? 'skip' : 'apply', reason, reasonCode: reasonCodeFor({ explicit: explicitCode, holdCode: context.holdCode, holdFactIds: context.holdFactIds }),
+      ...context, company: context.company ?? application.company, proposedFact, reviewLogId, now });
+    let answered = 0;
     if (funnel) {
       db.prepare('UPDATE applications SET skip_owner=?,deadline_source=CASE WHEN ? IS NOT NULL THEN ? ELSE deadline_source END,deadline_precision=CASE WHEN ? IS NOT NULL THEN ? ELSE deadline_precision END WHERE id=?')
         .run(skip ? (userOwned ? 'user' : 'review') : null, deadline, userOwned ? 'user' : 'review', deadline, 'datetime', id);
       for (const posting of db.prepare('SELECT id FROM postings WHERE application_id=?').all(id)) {
+        const held = answerLog ? answerContext(db, posting.id) : null;
         db.prepare("UPDATE reviews SET state='done',decision=?,code=?,hold_owner=NULL,hold_since=NULL,next_due=NULL,lease_owner=NULL,lease_until=NULL,updated_at=? WHERE posting_id=?")
           .run(skip ? 'not_eligible' : 'eligible', skip ? (automated ? code : 'user_declined') : null, now, posting.id);
         if (skip && automated) {
@@ -274,8 +288,11 @@ export function verifyQueuedRole(db, input, now = new Date().toISOString()) {
         }
         db.prepare("INSERT INTO review_log(posting_id,at,stage,kind,payload_json) VALUES (?,?,'deliver',?,?)")
           .run(posting.id, now, userOwned ? 'user' : 'delivery', JSON.stringify({ actor, result, reason, ...(code ? { code } : {}) }));
+        if (answerLog) { answer(held, posting.id, db.prepare('SELECT last_insert_rowid() id').get().id); answered += 1; }
       }
     }
+    // A queued role with no posting (added by hand, or a home without the funnel) still gets one answer.
+    if (answerLog && !answered) answer({ holdCode: null, question: null, holdFactIds: [], company: application.company, locationKey: null, functionValue: null }, null, null);
     recordEvent(db, {
       id: randomUUID(),
       applicationId: id,
@@ -732,6 +749,11 @@ export async function queueCommand(parsed, io, runtime = {}) {
       deadline: parsed.options.deadline,
       actor: parsed.options.actor,
       code: parsed.options.code,
+      reasonCode: parsed.options['reason-code'],
+      factId: parsed.options['fact-id'],
+      factStatement: parsed.options['fact-statement'],
+      factPolarity: parsed.options['fact-polarity'],
+      factValue: parsed.options['fact-value'],
     });
     io.out(JSON.stringify(record));
     return 0;

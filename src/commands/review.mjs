@@ -28,15 +28,18 @@ import { reclassifyReviews } from '../review/reclassify.mjs';
 import { fitBackfill } from '../review/fit-backfill.mjs';
 import { rejudgeReviews, settleBacklog, holdReview, scanReviewable } from '../review/backlog.mjs';
 import { loadScanProfile } from '../scan/profile-input.mjs';
+import { answerContext, assertReasonCode, listAnswers, recordAnswer, proposedFactFromOptions, reasonCodeFor } from '../learning/answers.mjs';
 import { profileOption, scanPolicy } from './scan.mjs';
 
-const usage = ['Usage: career-journal review run|redecide|reclassify|release-holds|rejudge|fit-backfill|settle-backlog|hold|bootstrap|list|report|receipt|attach|add|annotate|unhide|resolve|ledger|audit|daily-finalize|eval',
+const usage = ['Usage: career-journal review run|redecide|reclassify|release-holds|rejudge|fit-backfill|settle-backlog|hold|bootstrap|list|report|receipt|attach|add|annotate|unhide|resolve|answers|ledger|audit|daily-finalize|eval',
   '  review run [--budget <n>] [--max-fetches <n>] [--deadline-min <m>] [--deadline-at <time>] [--concurrency <n>]   limits optional; omitted or 0 = unbounded',
   '  review rejudge (--code <a,b> [--company <name>] [--since <date>] [--reclassified [--flag <name>]] [--exempt-term] | --leads | --posting <id,...>) [--apply]   dry run unless --apply; --reclassified keeps only scan drops that today\'s scan rules would review; --exempt-term (with --code outside_area) keeps only location-exempt brands\' rejections with a US office and no stated term',
   '  review fit-backfill [--apply] [--limit <n>] [--concurrency <n>]   every submitted application without a fit level gets one from the nightly judge (snapshot, live page, or title only); dry run unless --apply; exit 2 while any stays unrated',
   '  review settle-backlog [--apply] [--profile <path>]   dry run unless --apply',
   '  review hold --posting <id> --code <code> --reason <text>',
   '  review list [--held] [--json]',
+  '  review resolve --posting <id> --result ok|skip --reason <text> [--reason-code <code>] [--fact-id <id> --fact-statement <text> [--fact-polarity has|lacks|constraint|unconfirmed (default has)] [--fact-value <json>]]   records the answer; --reason-code one of location, company, company_size, term, function, degree, graduation, authorization, availability, pay, closed, duplicate, other (default: from the hold); --fact-* only when the user says it is a lasting fact',
+  '  review answers [--reason-code <code>] [--company <name>] [--fact <id>] [--hold-code <code>] [--since <date>] [--history] [--json]   recorded answers, newest first; --history adds answers from before the answer log',
   '  review attach --posting <id> --file <page>   a gone page settles closed; a page with no posting body is refused; exits 75 (busy) while a live run leases the posting',
   '  review report [--run-id <id>] [--lang zh]   review receipt [--run-id <id>] [--summary [zh]]'].join('\n');
 const listOption = (value, name) => {
@@ -290,13 +293,30 @@ export async function reviewCommand(parsed, io, runtime = {}) {
         const decision = ({ ok: 'eligible', skip: 'not_eligible' })[options.result] ?? options.decision ?? options.result;
         if (!['eligible','not_eligible'].includes(decision)) throw new Error('--result must be eligible or not_eligible');
         const reason = required(options.reason, '--reason');
+        const explicitCode = options['reason-code'] === undefined ? null : assertReasonCode(required(options['reason-code'], '--reason-code'));
+        const proposedFact = proposedFactFromOptions({ factId: options['fact-id'], factStatement: options['fact-statement'], factPolarity: options['fact-polarity'], factValue: options['fact-value'] });
         const row = context.db.prepare('SELECT * FROM reviews WHERE posting_id=?').get(postingId); if (!row) throw new Error('Unknown review');
         const inputs = await loadReviewInputs(context.root);
         atomic(context.db, () => {
           const fence = claimItem(context.db, postingId, { owner: 'user-resolve', now }); if (!fence) throw new Error('Review is leased');
+          // The hold as it stood before delivery: delivery replaces the code with the user's verdict.
+          const held = answerContext(context.db, postingId);
+          const posting = context.db.prepare('SELECT application_id FROM postings WHERE id=?').get(postingId);
           deliver(context.db, { postingId, fence, now, policy: deliveryPolicy(inputs), explicit: true, verdict: { ...parseJson(row.evidence_json), decision, code: decision === 'not_eligible' ? 'user_declined' : null } });
           logReview(context.db, postingId, { now, kind: 'user', payload: { decision, reason, actor: 'user' } });
+          const reviewLogId = context.db.prepare('SELECT last_insert_rowid() id').get().id;
+          recordAnswer(context.db, { postingId, applicationId: posting?.application_id ?? null, source: 'review_resolve', actor: 'user',
+            decision: decision === 'eligible' ? 'apply' : 'skip', reason, reasonCode: reasonCodeFor({ explicit: explicitCode, holdCode: held.holdCode, holdFactIds: held.holdFactIds }),
+            ...held, proposedFact, reviewLogId, now });
         }); emit({ postingId, decision }); return 0;
+      }
+      case 'answers': {
+        const text = (name) => (options[name] === undefined ? null : required(options[name], `--${name}`));
+        const rows = listAnswers(context.db, { reasonCode: text('reason-code') == null ? null : assertReasonCode(text('reason-code')), company: text('company'),
+          factId: text('fact'), holdCode: text('hold-code'), since: text('since'), includeHistory: options.history === true });
+        if (options.json) emit(rows);
+        else for (const item of rows) io.out(redact([item.answeredAt, item.postingId ?? item.applicationId ?? '-', item.decision, item.reasonCode ?? '-', item.holdCode ?? '-', item.company ?? '-', item.reason].join('\t')));
+        return 0;
       }
       case 'ledger': { const ids = options.posting ? [options.posting].flat() : context.db.prepare('SELECT id FROM postings WHERE merged_into IS NULL').all().map((p) => p.id); emit(postingLedger(context.db, ids)); return 0; }
       case 'audit': { if (!options.duplicates) throw new Error('--duplicates is required'); emit(duplicateGroups(context.db, { since: options.since })); return 0; }
