@@ -53,6 +53,9 @@ export const OPEN_REVIEW_SQL = "(r.state IN ('due','held','leased','failed') OR 
 const reopenable = (row) => autoReopenAllowed({ review: row, application: row.application_status == null ? null : { status: row.application_status } });
 const explorationLane = (row) => ['no_student_signal', 'out_of_direction'].includes(row.lane);
 const postingUrl = (posting) => /^https?:/.test(posting.canonical_url) ? posting.canonical_url : `https://${posting.canonical_url}`;
+// An invalidated review is judged again: no proposal keep (targeted-recheck.mjs) may carry over, so a stored alias
+// can never replay an old judgment for it.
+const invalidatedDeps = ({ depAliases: _aliases, keptByProposal: _kept, ...rest }) => ({ ...rest, invalidated: true });
 const factsMap = (facts) => Object.fromEntries(facts.map((fact) => [fact.id, dependencyHash(fact)]));
 
 function opinionState(inputs, snapshotText, firstSeen) {
@@ -213,7 +216,7 @@ export function replan(db, { inputs, now, runtimeDeps, comparison }) {
       // A drop was never judged, so no judgment dependency can reopen it.
       if (row.decision !== 'dropped' && (relevantFacts || relevantOther)) {
         db.prepare("UPDATE reviews SET state='due',stage='judge',next_due=?,hold_owner=NULL,hold_since=NULL,lease_owner=NULL,lease_until=NULL,dep_hashes_json=?,updated_at=? WHERE posting_id=?")
-          .run(now, JSON.stringify({ ...stored, inputs: state, invalidated: true }), now, row.posting_id);
+          .run(now, JSON.stringify(invalidatedDeps({ ...stored, inputs: state })), now, row.posting_id);
         if (row.decision === 'eligible' && row.application_id) db.prepare("UPDATE applications SET fit_note=COALESCE(fit_note,'') || ' rechecking' WHERE id=?").run(row.application_id);
         logReview(db, row.posting_id, { now, stage: 'judge', kind: 'replan', payload: { factsChanged, otherChanged } });
         requeued += 1;
@@ -242,10 +245,10 @@ export function replanRuntimeDeps(db, { now, runtimeDeps, comparison, settled, s
         && old.inputFormatBaseline?.code === currentState.code;
       if (!lastDecision || Object.entries(lastDecision).every(([tier, parts]) => {
         const options = { omit: [...(settled.has(row.posting_id) ? ['model'] : []), ...(migratedCode ? ['decide'] : [])], policyAliases: old.policyAliases };
-        return dependencyHash(comparison.parts(parts, runtimeDeps[tier], { ...options, depAliases: old.depAliases })) === dependencyHash(comparison.parts(runtimeDeps[tier], runtimeDeps[tier], options));
+        return dependencyHash(comparison.parts(parts, runtimeDeps[tier], { ...options, depAliases: old.invalidated ? undefined : old.depAliases })) === dependencyHash(comparison.parts(runtimeDeps[tier], runtimeDeps[tier], options));
       })) continue;
       db.prepare("UPDATE reviews SET state='due',stage='judge',next_due=?,hold_owner=NULL,hold_since=NULL,lease_owner=NULL,lease_until=NULL,dep_hashes_json=?,updated_at=? WHERE posting_id=?")
-        .run(now, JSON.stringify({ ...old, invalidated: true }), now, row.posting_id);
+        .run(now, JSON.stringify(invalidatedDeps(old)), now, row.posting_id);
       logReview(db, row.posting_id, { now, stage: 'judge', kind: 'replan', payload: { reason: 'judge dependencies changed' } });
     }
   });
@@ -272,7 +275,10 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
     while (!(releaseProposals = acquireProposalsLock(proposalsLockFile)) && clock() - waitStart < proposalsLockWaitMs) await wait(1000);
     proposalsBusy = !releaseProposals;
   }
-  const lease = acquireRunLease(db, { kind: 'review', owner, runId, parentRunId, now });
+  let lease;
+  // The proposals lock is released on every exit from here on: below by the run's finally, here if the start fails.
+  try { lease = acquireRunLease(db, { kind: 'review', owner, runId, parentRunId, now }); }
+  catch (error) { releaseProposals?.(); throw error; }
   if (!lease) { releaseProposals?.(); return { ...receipt, status: 'busy' }; }
   receipt.previous_run_interrupted = lease.previousRunInterrupted;
   const start = clock();
@@ -828,7 +834,7 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
       let output = lookup({ tier, depsHash, snapshotHash: snapshot.content_hash });
       const previous = stored.runtime?.[tier];
       const replayParts = (value, depAliases) => comparison.parts(value, parts, { omit: settled.has(id) ? ['decide','model'] : ['decide'], policyAliases: stored.policyAliases, depAliases });
-      if (!output && !forceFresh && previous && (replayReleasedHold || dependencyHash(replayParts(previous, stored.depAliases)) === dependencyHash(replayParts(parts)))) {
+      if (!output && !forceFresh && previous && (replayReleasedHold || dependencyHash(replayParts(previous, stored.invalidated ? undefined : stored.depAliases)) === dependencyHash(replayParts(parts)))) {
         // A decision-code change can replay even an invalidated review. Look up
         // the original hash, never relabel an old judgment with today's hash.
         output = cachedJudgment(db, id, { tier, depsHash: dependencyHash(previous), snapshotHash: snapshot.content_hash });
@@ -885,7 +891,7 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
       logReview(db, id, { now, stage: 'judge', kind: 'replan', payload: { reason: 'inputs changed during judgment' } });
       atomic(db, () => {
         assertFence(db, id, fence);
-        db.prepare('UPDATE reviews SET dep_hashes_json=? WHERE posting_id=?').run(JSON.stringify({ ...dependencies, inputs: inputState(commitInputs), invalidated: true }), id);
+        db.prepare('UPDATE reviews SET dep_hashes_json=? WHERE posting_id=?').run(JSON.stringify(invalidatedDeps({ ...dependencies, inputs: inputState(commitInputs) })), id);
       });
       release(id, fence, { stage: 'judge' }); return;
     }
