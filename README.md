@@ -49,9 +49,9 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 
 ## How it works: what the AI does, where you step in
 
-![How it works: nightly AI steps, your steps, and how only lasting preferences become rules](docs/assets/how-it-works.en.svg)
+![How it works: nightly AI steps, your steps, and how only lasting preferences become rules](docs/assets/how-it-works-v2.en.svg)
 
-The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Purple rounded boxes are your steps, green boxes run without you, and gray boxes are records. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Eligibility (can you apply?) and fit (how well it matches) are separate checks. Only reasons that reflect a lasting preference become rules; one-off reasons stay in the history. The dashboard shows which fit level leads to interviews, but you decide whether a pattern is real before you change a rule, so the next night judges the way you would.
+The whole night is one command, `career-journal daily run` (scan, review, fit, read-only mail check, report, cleanup and a receipt), and `career-journal daily install` schedules it. Purple rounded boxes are your steps, green boxes run without you, and gray boxes are records. The AI never signs in, enters codes, solves CAPTCHAs, or takes assessments for you. When it cannot decide from the official posting and your rules, it holds the role and asks instead of guessing. Eligibility (can you apply?) and fit (how well it matches) are separate checks. When you resolve an unclear role yourself, it still gets a fit rating before it joins the queue, marked as your call. The AI may suggest turning your reason into a rule, but only you save it; one-off reasons stay in the history. The dashboard shows which fit level leads to interviews, but you decide whether a pattern is real before you change a rule, so the next night judges the way you would.
 
 ## Built for Agent workflows
 
