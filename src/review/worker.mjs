@@ -971,10 +971,13 @@ export async function runReview({ db, runId, parentRunId = null, owner, now, bud
       sizeUnknown.add(company);
       noteError(`company size unknown for ${company}: ${redact(String(error ?? 'no decision'))}`);
     }
-    // A size-resolution breaker (jev_unavailable, adapter_failure) is the run's outage too: nothing more is dispatched
-    // and every posting stays due.
-    if (['jev_unavailable', 'adapter_failure'].includes(stopped)) halt(stopped, `company size resolution stopped: ${stopped}`);
-    if (failed.length) receipt.stop_reason ??= 'company_size_unavailable';
+    // A Jev breaker in size resolution is the run's outage too (Jev also judges postings): nothing more is dispatched
+    // and every posting stays due. A model breaker (adapter_failure, e.g. size calls timing out) only stops size
+    // resolution: the companies not decided stay unknown, their postings due, and every posting whose size is known
+    // or not needed is still judged (field finding 2026-12-03). Judge adapter failures still halt in deliver().
+    if (stopped === 'jev_unavailable') halt(stopped, `company size resolution stopped: ${stopped}`);
+    else if (stopped) noteError(`company size resolution stopped: ${stopped}`);
+    if (failed.length || stopped) receipt.stop_reason ??= 'company_size_unavailable';
     // Decisions were saved to company-size.json: reload the inputs so deliver() sees the new sizes.
     await refreshInputs();
     // A company just found small is settled here, before its postings are fetched.

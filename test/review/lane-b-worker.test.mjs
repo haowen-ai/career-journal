@@ -113,29 +113,41 @@ test('[hook] company sizes are resolved once before judging; a company left unkn
   assert.ok(receipt.errors.some((error) => /Unknown Example Co: Jev HTTP 503/.test(error)));
 });
 
-// Review finding 4 (2026-11-05): a breaker that trips during size resolution halts the whole run before any posting
-// judgment is dispatched; every posting stays due and the run names the breaker.
-test('[hook] three identical model failures in size resolution halt the run: no posting judgment, every posting due', async () => {
+// Review finding 4 (2026-11-05): a Jev breaker that trips during size resolution halts the whole run before any
+// posting judgment is dispatched; every posting stays due and the run names the breaker (Jev also judges postings).
+// Field finding 2026-12-03 (0 judged on 12/01-12/03): a model breaker in size resolution (three identical failures, e.g.
+// `codex exec` timeouts) no longer halts the run. The companies not decided stay unknown and their postings due
+// (company_size_unavailable); postings whose size is known are judged as usual.
+const sizeBreakerRun = async (askJev, askModel) => {
   const { companySizes, ensureCompanySizes } = await import('../../src/review/company-size.mjs');
-  for (const [breaker, askJev, askModel] of [
-    ['adapter_failure', async () => ({ probability: 0.5 }), async () => { throw new Error('codex exited 1'); }],
-    ['jev_unavailable', async () => { throw new Error('Jev HTTP 503'); }, async () => ({ size: 'large' })],
-  ]) {
-    const db = freshDb();
-    const pages = {};
-    add(db, pages, 'p-known', { company: 'Known Example Co' });
-    for (const n of [1, 2, 3, 4]) add(db, pages, `p-${n}`, { company: `Unknown Example Co ${n}`, title: `Data Science Intern ${n}` });
-    let modelCalls = 0;
-    const sizes = companySizes({ large: ['Known Example Co'] });
-    const resolveCompanySizes = ({ companies, now }) => ensureCompanySizes({ companies, sizes, now, concurrency: 1, jevFailureStreak: 3,
-      askJev, askModel: async (...args) => { modelCalls += 1; return askModel(...args); }, save: async () => {} });
-    const j = judges();
-    const receipt = await run(db, pages, { j, resolveCompanySizes });
-    if (breaker === 'adapter_failure') assert.equal(modelCalls, 3, 'fixture: three identical model failures trip the breaker');
-    assert.equal(j.primary.calls.length + j.escalation.calls.length, 0, `${breaker}: no further adapter call`);
-    for (const id of ['p-known', 'p-1', 'p-2', 'p-3', 'p-4']) assert.equal(reviewOf(db, id).state, 'due', `${breaker}: ${id} stays due`);
-    assert.deepEqual([receipt.status, receipt.stop_reason], ['partial', breaker]);
-  }
+  const db = freshDb();
+  const pages = {};
+  add(db, pages, 'p-known', { company: 'Known Example Co' });
+  for (const n of [1, 2, 3, 4]) add(db, pages, `p-${n}`, { company: `Unknown Example Co ${n}`, title: `Data Science Intern ${n}` });
+  const counter = { model: 0 };
+  const sizes = companySizes({ large: ['Known Example Co'] });
+  const resolveCompanySizes = ({ companies, now }) => ensureCompanySizes({ companies, sizes, now, concurrency: 1, jevFailureStreak: 3,
+    askJev, askModel: async (...args) => { counter.model += 1; return askModel(...args); }, save: async () => {} });
+  const j = judges();
+  const receipt = await run(db, pages, { j, resolveCompanySizes });
+  return { db, j, receipt, counter };
+};
+test('[hook] a Jev breaker in size resolution halts the run: no posting judgment, every posting due', async () => {
+  const { db, j, receipt } = await sizeBreakerRun(async () => { throw new Error('Jev HTTP 503'); }, async () => ({ size: 'large' }));
+  assert.equal(j.primary.calls.length + j.escalation.calls.length, 0, 'no further adapter call');
+  for (const id of ['p-known', 'p-1', 'p-2', 'p-3', 'p-4']) assert.equal(reviewOf(db, id).state, 'due', `${id} stays due`);
+  assert.deepEqual([receipt.status, receipt.stop_reason], ['partial', 'jev_unavailable']);
+});
+test('[hook] a model breaker in size resolution does not halt the run: known sizes are judged, unknown ones stay due', async () => {
+  const timedOut = () => Object.assign(new Error('codex exec (company size) timed out after 120000ms'), { code: 'PROCESS_TIMEOUT' });
+  const { db, j, receipt, counter } = await sizeBreakerRun(async () => ({ probability: 0.5 }), async () => { throw timedOut(); });
+  assert.equal(counter.model, 3, 'fixture: three identical model failures trip the size breaker');
+  assert.deepEqual(j.primary.calls.map((call) => call.request.postingId), ['p-known'], 'the posting with a known size is judged');
+  assert.equal(reviewOf(db, 'p-known').state, 'done');
+  for (const id of ['p-1', 'p-2', 'p-3', 'p-4']) assert.equal(reviewOf(db, id).state, 'due', `${id} stays due`);
+  assert.deepEqual([receipt.status, receipt.stop_reason], ['partial', 'company_size_unavailable']);
+  assert.ok(receipt.errors.includes('company size resolution stopped: adapter_failure'), JSON.stringify(receipt.errors));
+  assert.ok(receipt.errors.some((error) => /Unknown Example Co 4: not asked: adapter_failure/.test(error)));
 });
 
 // Field finding 2026-11-05: rows settled superseded_by_user (the application was protected at delivery) and
