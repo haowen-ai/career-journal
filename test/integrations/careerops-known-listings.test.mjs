@@ -56,7 +56,7 @@ test('only a configured provider with known listings and a watermark gets an ear
 
 test('by default Apple may stop early too (plan v5): its whole-board list gets a bound', () => {
   const { earlyStop } = incrementalSettings({});
-  assert.deepEqual(earlyStop, { providers: ['oraclecloud', 'taleo', 'apple'], marginHours: 72 });
+  assert.deepEqual(earlyStop, { providers: ['oraclecloud', 'taleo', 'apple', 'workday'], marginHours: 72 });
   const wm = Date.parse('2026-11-15T03:00:00.000Z');
   const input = { known: new Map([['apple:Apple', new Set(['200694950-0157'])]]), watermarks: new Map([['apple:Apple', wm]]), earlyStop };
   assert.equal(earlyStopBound('apple', 'apple:Apple', input), wm - 72 * 3_600_000);
@@ -112,3 +112,11 @@ for (const status of ['ceiling', 'page_failed', 'unverified']) {
     assert.deepEqual([result.partitions[0].status, result.partitions[0].truncated, result.partitions[0].collection], ['partial', true, status]);
   });
 }
+
+test('by default Workday may stop early too: a baselined Workday list gets a bound', () => {
+  const { earlyStop } = incrementalSettings({});
+  const wm = Date.parse('2026-12-03T13:00:00.000Z');
+  const input = { known: new Map([['workday:Acme', new Set(['R1'])]]), watermarks: new Map([['workday:Acme', wm]]), earlyStop };
+  assert.equal(earlyStopBound('workday', 'workday:Acme', input), wm - 72 * 3_600_000);
+  assert.equal(earlyStopBound('workday', 'workday:Acme', { ...input, earlyStop: incrementalSettings({ scan: { incremental: { earlyStop: { providers: ['oraclecloud'] } } } }).earlyStop }), null, 'config can turn it off');
+});
