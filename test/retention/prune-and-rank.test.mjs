@@ -164,6 +164,40 @@ test('[C] prune follows the inventory and never touches permanent records or act
   });
 });
 
+test('[C] observation pruning matches the first/latest window rule, ties and partitions included', async () => {
+  const { retentionPolicy, prune } = await pruneModule();
+  await withHome(async ({ db, dataDir }) => {
+    seedRun(db, { runId: 'scan-obs', at: ago(1) });
+    // Deterministic pseudo-random mix: shared timestamps (ties broken by id), two partitions per posting,
+    // old and recent rows, some sighted. The original window query is the oracle.
+    let seed = 7;
+    const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+    for (const postingId of ['p-o1', 'p-o2', 'p-o3']) {
+      seedLead(db, { id: postingId });
+      for (let i = 0; i < 24; i += 1) {
+        const id = `o-${postingId}-${String(rand(1000)).padStart(3, '0')}-${i}`;
+        const partition = rand(2) ? 'greenhouse:examplecorp' : 'greenhouse:other';
+        seedObservation(db, { id, postingId, at: ago([5, 40, 40, 60, 60, 60, 90][rand(7)]), runId: 'scan-obs', partition });
+        if (rand(4) === 0) seedSighting(db, { runId: `scan-obs-${id}`, postingId, observationId: id, at: ago(1), partition });
+      }
+    }
+    const cutoff = ago(retentionPolicy(REVIEW_POLICY).observationsDays);
+    const expected = db.prepare(`SELECT id FROM observations WHERE id NOT IN (
+      SELECT id FROM observations WHERE id IN (
+        SELECT id FROM (SELECT id, observed_at,
+          row_number() OVER (PARTITION BY posting_id, source, partition ORDER BY observed_at, id) first_row,
+          row_number() OVER (PARTITION BY posting_id, source, partition ORDER BY observed_at DESC, id DESC) last_row
+          FROM observations) WHERE first_row > 1 AND last_row > 1 AND observed_at < ?)
+        AND NOT EXISTS (SELECT 1 FROM observation_sightings s WHERE s.observation_id = observations.id)) ORDER BY id`)
+      .all(cutoff).map((row) => row.id);
+    const before = count(db, 'observations');
+    assert.ok(expected.length < before && expected.length > 6, `the mix deletes some rows and keeps others (${expected.length}/${before})`);
+    const result = await prune(db, path.dirname(dataDir), { now: NOW, policy: retentionPolicy(REVIEW_POLICY), dryRun: false });
+    assert.deepEqual(db.prepare('SELECT id FROM observations ORDER BY id').all().map((row) => row.id), expected);
+    assert.equal(result.removed.observations.rows, before - expected.length);
+  });
+});
+
 test('[C] a not-eligible snapshot loses its payload after 60 days but keeps its row and reason', async () => {
   const { retentionPolicy, prune } = await pruneModule();
   await withHome(async ({ home, db }) => {

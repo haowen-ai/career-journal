@@ -185,12 +185,20 @@ export async function prune(db, home, { now, policy, dryRun = true, protectRunId
         FROM seen_ids i JOIN seen_baselines b ON b.source=i.source AND b.partition=i.partition
         WHERE i.posting_id IS NOT NULL AND b.run_started_at IS NOT NULL AND i.last_seen_at >= b.run_started_at) WHERE current IS NOT NULL`).run();
     erase('observation_sightings', 'observation_sightings', 'seen_at < ? AND rowid NOT IN (SELECT id FROM retention_current_sightings)', cutoff(policy.sightingsDays));
-    erase('observations', 'observations', `id IN (
-      SELECT id FROM (SELECT id, observed_at,
-        row_number() OVER (PARTITION BY posting_id, source, partition ORDER BY observed_at, id) first_row,
-        row_number() OVER (PARTITION BY posting_id, source, partition ORDER BY observed_at DESC, id DESC) last_row
-        FROM observations) WHERE first_row > 1 AND last_row > 1 AND observed_at < ?)
-      AND NOT EXISTS (SELECT 1 FROM observation_sightings s WHERE s.observation_id = observations.id)`, cutoff(policy.observationsDays));
+    // An old observation goes when no sighting points to it and it is neither the first nor the latest of its
+    // (posting, source, partition) by (observed_at, id). Unsighted ids are read once in one pass over the sightings
+    // (observation_sightings has no observation_id index: a correlated NOT EXISTS scanned all of it per candidate),
+    // and first/latest are tested per unsighted row with the (posting_id, source, ...) index, not a window over every row.
+    db.exec(`CREATE TEMP TABLE IF NOT EXISTS retention_unsighted_observations (id TEXT PRIMARY KEY); DELETE FROM retention_unsighted_observations;
+      INSERT INTO retention_unsighted_observations (id)
+        SELECT id FROM observations WHERE id IS NOT NULL AND id NOT IN (SELECT observation_id FROM observation_sightings)`);
+    erase('observations', 'observations', `id IN (SELECT id FROM retention_unsighted_observations) AND observed_at < ?
+      AND EXISTS (SELECT 1 FROM observations o WHERE o.posting_id = observations.posting_id AND o.source = observations.source
+        AND o.partition = observations.partition
+        AND (o.observed_at < observations.observed_at OR (o.observed_at = observations.observed_at AND (o.id IS NULL OR o.id < observations.id))))
+      AND EXISTS (SELECT 1 FROM observations o WHERE o.posting_id = observations.posting_id AND o.source = observations.source
+        AND o.partition = observations.partition
+        AND (o.observed_at > observations.observed_at OR (o.observed_at = observations.observed_at AND o.id > observations.id)))`, cutoff(policy.observationsDays));
     erase('run_sources', 'run_sources', `run_id IN (SELECT run_id FROM runs WHERE started_at < ? AND status <> 'running')
       OR NOT EXISTS (SELECT 1 FROM runs WHERE runs.run_id = run_sources.run_id)`, cutoff(policy.runSourcesDays));
     erase('source_samples', 'source_samples', 'sampled_at < ?', cutoff(policy.sourceSamplesDays));
