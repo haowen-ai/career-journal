@@ -72,11 +72,14 @@ export function dependencyComparison(db, inputs) {
     legacyCode: (hash) => LEGACY_CODE.has(hash),
     policyAlias: (hash) => judgmentPolicies.has(hash) ? judgmentPolicy : undefined,
     inputPolicyMatches: (previous, current) => previous === current || current === inputPolicy && inputPolicies.has(previous),
-    parts(parts, current, { omit = [], policyAliases = {} } = {}) {
+    // depAliases (targeted-recheck.mjs): an accepted proposal's re-check maps a recorded facts/rules hash to the
+    // hash it stands for, for rows the user chose to keep. Only an exactly recorded hash maps; nothing chains.
+    parts(parts, current, { omit = [], policyAliases = {}, depAliases = {} } = {}) {
       return Object.fromEntries(Object.entries(parts ?? {}).filter(([key]) => !omit.includes(key)).map(([key, value]) => {
         if (key === 'prompt' && LEGACY_PROMPTS.has(value)) value = NORMAL_TEMPLATE_HASH;
         if (key === 'schema' && value === rawSchema) value = schema;
         if (key === 'policy') value = policyAliases[value] ?? (judgmentPolicies.has(value) ? judgmentPolicy : value);
+        if (key === 'facts' || key === 'rules') value = depAliases?.[key]?.[value] ?? value;
         return [key, value];
       }));
     },
