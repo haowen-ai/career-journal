@@ -25,14 +25,15 @@ export function redact(text) {
 
 // Credentials in captured process output (timeout tails of external commands): header and scheme tokens, NAME=value
 // assignments whose name says key/token/secret/password, JSON fields of that kind, and well-known token shapes. The name
-// stays and the value becomes <secret>. Applied to the whole output before any truncation, so a cut cannot strip the
-// prefix that identifies a secret.
-const SECRET_NAME = '[A-Za-z0-9_.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth(?:orization)?|cookie|session)[A-Za-z0-9_.-]*';
+// stays and the value becomes <secret>. Linear time: a name starts only at the start of a word (lookbehind) and is
+// at most ~130 characters, so a long run of letters (base64, keykeykey...) is not rescanned from every position.
+const NAME_START = '(?<![A-Za-z0-9_.-])';
+const SECRET_NAME = '[A-Za-z0-9_.-]{0,64}(?:key|token|secret|passw(?:or)?d|pwd|credential|auth(?:orization)?|cookie|session)[A-Za-z0-9_.-]{0,64}';
 const CREDENTIAL_PATTERNS = [
   [/\b(Bearer|Basic|Token|Digest)(\s+)[A-Za-z0-9._~+/=:-]{6,}/gi, '$1$2<secret>'],
   [new RegExp(`("${SECRET_NAME}"\\s*:\\s*)"(?:[^"\\\\]|\\\\.)*"`, 'gi'), '$1"<secret>"'],
   [new RegExp(`('${SECRET_NAME}'\\s*:\\s*)'(?:[^'\\\\]|\\\\.)*'`, 'gi'), "$1'<secret>'"],
-  [new RegExp(`(\\b${SECRET_NAME}\\s*[=:]\\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\\s+)?<secret>)(?:"[^"\\n]*"|'[^'\\n]*'|(?:(?:Bearer|Basic|Token)\\s+)?[^\\s"',;]+)`, 'gi'), '$1<secret>'],
+  [new RegExp(`(${NAME_START}${SECRET_NAME}\\s*[=:]\\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\\s+)?<secret>)(?:"[^"\\n]*"|'[^'\\n]*'|(?:(?:Bearer|Basic|Token)\\s+)?[^\\s"',;]+)`, 'gi'), '$1<secret>'],
   [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{16,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abposr]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{30,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '<secret>'],
 ];
 export function redactCredentials(text) {

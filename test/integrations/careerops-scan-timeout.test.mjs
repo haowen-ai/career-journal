@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { executeCareerOpsProcess } from '../../src/integrations/careerops-process.mjs';
+import { executeCareerOpsProcess, timeoutTail } from '../../src/integrations/careerops-process.mjs';
 import { runCareerOpsScan } from '../../src/integrations/careerops.mjs';
 import { scanCareerOps, scanCareerOpsRaw } from '../../src/integrations/careerops-scan-bridge.mjs';
 import { collectRoles } from '../../src/scan/run.mjs';
@@ -160,4 +160,35 @@ test('timeout tails redact credentials before truncating and drop a partial firs
   }
   assert.ok(caught.stdoutTail.startsWith('Authorization: Bearer <secret>\n'), caught.stdoutTail.slice(0, 80));
   assert.match(caught.stderrTail, /"model":"m"/, 'ordinary fields stay');
+});
+
+// Review 2026-12-03 (measured): redacting a whole large capture was quadratic on long letter runs and ran before the
+// child was signalled. The tail is built from a bounded window, after the stop signal, in linear time.
+test('a 1 MB alphanumeric capture gives its timeout tail in well under 500 ms', () => {
+  const runs = { letters: 'x'.repeat(1 << 20), keys: 'key'.repeat(349526).slice(0, 1 << 20),
+    base64: Array.from({ length: 1 << 20 }, (_, i) => 'ABCxyz0129+/keyTOKEN_'[(i * 7) % 21]).join('') };
+  for (const [name, text] of Object.entries(runs)) {
+    const started = performance.now();
+    const tail = timeoutTail(text);
+    const elapsed = performance.now() - started;
+    assert.ok(elapsed < 500, `${name}: ${elapsed.toFixed(0)} ms`);
+    assert.ok(tail.length > 0 && tail.length <= 4096, `${name}: tail length ${tail.length}`);
+  }
+});
+
+test('a process with 1 MB of alphanumeric output times out promptly with its tail', async () => {
+  const script = 'process.stdout.write("key".repeat(349526)); process.stderr.write("Ab3".repeat(349526)); setInterval(() => {}, 1000);';
+  let caught; let fired;
+  const started = performance.now();
+  try {
+    await executeCareerOpsProcess({ command: process.execPath, args: ['-e', script], timeoutMs: 1500, label: 'codex exec',
+      onStdout: () => { fired ??= performance.now(); } });
+  } catch (error) { caught = error; }
+  const elapsed = performance.now() - started;
+  assert.equal(caught?.code, 'PROCESS_TIMEOUT');
+  assert.ok(fired, 'fixture: output arrived before the timeout');
+  // 1500 ms timeout + 400 ms kill grace; building the error adds well under 500 ms.
+  assert.ok(elapsed < 1500 + 400 + 500, `rejected after ${elapsed.toFixed(0)} ms`);
+  assert.ok(caught.stdoutTail.length <= 4096 && caught.stdoutTail.endsWith('key'));
+  assert.ok(caught.stderrTail.endsWith('Ab3'));
 });

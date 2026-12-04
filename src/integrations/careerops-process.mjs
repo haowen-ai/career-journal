@@ -6,11 +6,30 @@ export const MAX_RAW_SCAN_BYTES = 200_000_000;
 const active = new Set();
 // How much of each stream a timeout keeps for diagnosis (the end of the output, redacted).
 export const TIMEOUT_TAIL_CHARS = 4096;
+// The window of the capture that credential redaction reads: far larger than the tail, so a secret whose prefix lies
+// before the tail is still recognised, but bounded so a large capture costs the same as a small one.
+export const TIMEOUT_REDACT_WINDOW = 65536;
+
+// Drop a partial first line when `text` was cut from a longer string (a text that is one line is kept).
+const fromLineStart = (whole, cut) => {
+  if (cut.length === whole.length || whole[whole.length - cut.length - 1] === '\n') return cut;
+  const newline = cut.indexOf('\n');
+  return newline < 0 ? cut : cut.slice(newline + 1);
+};
+// The redacted end of a captured stream: the last TIMEOUT_REDACT_WINDOW characters from a line start, credentials
+// redacted on that whole window, then the last TIMEOUT_TAIL_CHARS from a line start, then personal data redacted.
+// Credential redaction runs before the tail is cut, so a cut cannot strip the prefix that marks a secret.
+export function timeoutTail(text) {
+  const raw = String(text ?? '');
+  const window = fromLineStart(raw, raw.slice(-TIMEOUT_REDACT_WINDOW));
+  const clean = redactCredentials(window);
+  return redact(fromLineStart(clean, clean.slice(-TIMEOUT_TAIL_CHARS)));
+}
 
 // Each wrapper owns its child's group. Bridge signal handlers also stop nested groups.
 // `label` names the process in a timeout message (default "CareerOps request"; other callers name their command, such
-// as "codex exec"). A timeout (code PROCESS_TIMEOUT) keeps the last TIMEOUT_TAIL_CHARS of stdout and stderr, redacted,
-// as error.stdoutTail / error.stderrTail and at the end of its message, so a hang can be diagnosed afterwards.
+// as "codex exec"). A timeout (code PROCESS_TIMEOUT) signals the child, then keeps the redacted end of stdout and stderr
+// (timeoutTail) as error.stdoutTail / error.stderrTail and at the end of its message, so a hang can be diagnosed afterwards.
 export function executeCareerOpsProcess({ command, args, cwd, env, stdin, timeoutMs, maxBytes = 50_000_000, signal, onStdout, onStderr, onLimit, label = 'CareerOps request' }) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: process.platform !== 'win32',
@@ -49,20 +68,14 @@ export function executeCareerOpsProcess({ command, args, cwd, env, stdin, timeou
     const handle = { stop };
     const onAbort = () => stop('Process cancelled');
     active.add(handle);
-    // Redact the whole capture first, then cut: a cut can never strip the prefix that marks a secret. A tail that
-    // starts inside a line drops that partial line (unless the tail is one line).
-    const tailOf = (text) => {
-      const clean = redact(redactCredentials(text));
-      if (clean.length <= TIMEOUT_TAIL_CHARS) return clean;
-      const tail = clean.slice(-TIMEOUT_TAIL_CHARS);
-      const newline = tail.indexOf('\n');
-      return clean[clean.length - TIMEOUT_TAIL_CHARS - 1] === '\n' || newline < 0 ? tail : tail.slice(newline + 1);
-    };
+    // Signal the child first, then build the diagnosis: the error is settled only after the kill grace period.
     const timedOut = () => {
-      const stdoutTail = tailOf(stdout);
-      const stderrTail = tailOf(stderr);
+      stop(`${label} timed out after ${timeoutMs}ms`, 400, 'PROCESS_TIMEOUT');
+      if (failure?.code !== 'PROCESS_TIMEOUT') return;
+      const stdoutTail = timeoutTail(stdout);
+      const stderrTail = timeoutTail(stderr);
       const tails = [[stderrTail, 'stderr'], [stdoutTail, 'stdout']].filter(([text]) => text.trim()).map(([text, name]) => `; ${name} tail: ${text.trim()}`).join('');
-      stop(`${label} timed out after ${timeoutMs}ms${tails}`, 400, 'PROCESS_TIMEOUT');
+      failure.message += tails;
       Object.assign(failure, { stdoutTail, stderrTail });
     };
     if (timeoutMs != null) timer = setTimeout(timedOut, timeoutMs);
