@@ -445,3 +445,58 @@ test('[LC] reviewRunActive: a fresh scan/review heartbeat is active, an old one 
   assert.equal(reviewRunActive(db, at(0.001)), true);
   assert.equal(reviewRunActive(db, at(1)), false);
 });
+
+// ------------------------------------------------------------------ review 1 fixes: stale rows never alias, invalidated rows never replay
+
+test('[LC] a row recorded under other decide code (or any other recorded input) is already stale: not rebased, not aliased', async () => {
+  const db = await judgedHome({ 'p-h1': 'held', 'p-h2': 'held', 'p-h3': 'held' });
+  const oldCode = { ...deps(db, 'p-h2'), inputs: { ...deps(db, 'p-h2').inputs, code: 'sha256:older-decide-code' } };
+  const oldPolicy = { ...deps(db, 'p-h3'), inputs: { ...deps(db, 'p-h3').inputs, policy: 'sha256:older-policy' } };
+  db.prepare("UPDATE reviews SET dep_hashes_json=? WHERE posting_id='p-h2'").run(JSON.stringify(oldCode));
+  db.prepare("UPDATE reviews SET dep_hashes_json=? WHERE posting_id='p-h3'").run(JSON.stringify(oldPolicy));
+  const report = applyTargetedRecheck(db, { before: w0, after: w1, affected: ['p-h1'], recheck: 'targeted', now: at(1), proposalId: 'prop-1' });
+  assert.deepEqual(report.alreadyStale, ['p-h2', 'p-h3']);
+  assert.deepEqual(report.kept, []);
+  assert.deepEqual(deps(db, 'p-h2'), oldCode);
+  assert.deepEqual(deps(db, 'p-h3'), oldPolicy);
+});
+
+test('[LC] every invalidation drops depAliases and keptByProposal (replan and the runtime pass)', async () => {
+  const db = await judgedHome({ 'p-h1': 'held', 'p-due': 'due' });
+  applyTargetedRecheck(db, { before: w0, after: w1, affected: [], recheck: 'targeted', now: at(1), proposalId: 'prop-1' });
+  for (const id of ['p-h1', 'p-due']) assert.ok(deps(db, id).depAliases && deps(db, id).keptByProposal, `fixture: ${id} kept`);
+  // replan: another input (the resume) changes later -> the held row is re-queued and invalidated.
+  replan(db, { inputs: reviewInputs({ facts: F1, resume: { text: 'Another resume', hash: 'x' } }), now: at(2) });
+  assert.equal(deps(db, 'p-h1').invalidated, true);
+  assert.equal(deps(db, 'p-h1').depAliases, undefined);
+  assert.equal(deps(db, 'p-h1').keptByProposal, undefined);
+  // runtime pass: the judge model changes -> the due row is invalidated.
+  const other = { primary: fakeJudge({ tier: 'primary', model: 'other-model' }), escalation: fakeJudge({ tier: 'escalation', model: 'other-model' }) };
+  const runtimeDeps = {};
+  for (const tier of ['primary', 'escalation']) runtimeDeps[tier] = (await buildJudgeRequest({ posting: {}, snapshot: { text: '' }, sections: [], inputs: in1, adapter: other[tier], tier })).deps.parts;
+  replanRuntimeDeps(db, { now: at(2), runtimeDeps, comparison: dependencyComparison(db, in1), settled: new Set(), state: inputState(in1) });
+  assert.equal(deps(db, 'p-due').invalidated, true);
+  assert.equal(deps(db, 'p-due').depAliases, undefined);
+  assert.equal(deps(db, 'p-due').keptByProposal, undefined);
+});
+
+test('[LC] an invalidated row never replays through an alias, even if one is still stored', async () => {
+  const db = await judgedHome({ 'p-due': 'due' });
+  applyTargetedRecheck(db, { before: w0, after: w1, affected: [], recheck: 'targeted', now: at(1), proposalId: 'prop-1' });
+  db.prepare("UPDATE reviews SET dep_hashes_json=? WHERE posting_id='p-due'").run(JSON.stringify({ ...deps(db, 'p-due'), invalidated: true }));
+  const j = judges({ 'p-due': { output: JUDGMENTS.undergradOnly } });
+  await runReview(runOptions(db, j));
+  assert.deepEqual(calledFor(j), ['p-due'], 'judged fresh, no replay');
+});
+
+test('[LC] acquireRunLease throwing releases the proposals lock', async () => {
+  const { file, cleanup } = await lockHome();
+  try {
+    const db = freshDb();
+    db.prepare("INSERT INTO runs (run_id,kind,owner,started_at,heartbeat_at,status) VALUES ('review-dup','review','o',?,?,'ok')").run(T0, T0);
+    await assert.rejects(runReview(runOptions(db, judges({}), { runId: 'review-dup', proposalsLockFile: file, proposalsLockWaitMs: 0 })));
+    const release = acquireProposalsLock(file);
+    assert.ok(release, 'lock released after the failed start');
+    release();
+  } finally { await cleanup(); }
+});
