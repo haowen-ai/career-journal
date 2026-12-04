@@ -187,7 +187,9 @@ const atWitness = (current, witness) => current.facts === witness.facts && curre
 export function resumeApplyingProposals(db, { current, now }) {
   if (!hasPlanTable(db)) return [];
   const results = [];
-  for (const { id } of db.prepare("SELECT id FROM proposals WHERE status='applying' ORDER BY updated_at,id").all()) {
+  // A company exclusion is not a judge dependency: its plan carries no witnesses, and only the target file's hash
+  // tells whether it was written, so its recovery is left to the proposals commands (learning/apply.mjs recoverApplying).
+  for (const { id } of db.prepare("SELECT id FROM proposals WHERE status='applying' AND kind<>'company_exclusion' ORDER BY updated_at,id").all()) {
     const outcome = atomic(db, () => {
       const row = db.prepare("SELECT * FROM proposals WHERE id=? AND status='applying'").get(id);
       if (!row) return null;

@@ -387,6 +387,18 @@ test('[LC] recovery: files back at the before state -> pending; files at neither
   assert.deepEqual(dump(db).reviews, before.reviews, 'no rows rebased');
 });
 
+test('[LC] recovery leaves an applying company exclusion to the proposals commands', async () => {
+  const db = await judgedHome({ 'p-h1': 'held' });
+  proposalsTable(db);
+  db.prepare(`INSERT INTO proposals (id,kind,status,group_key,evidence_key,answer_ids_json,scope_json,target_file,created_at,updated_at,recheck_plan_json)
+    VALUES ('prop-x','company_exclusion','applying','g-x','e-x','[]','{}','profile/company-overrides.json',?,?,?)`)
+    .run(at(0.5), at(0.5), JSON.stringify({ before: null, after: null, affected: ['p-h1'], recheck: 'targeted', targetFile: 'profile/company-overrides.json' }));
+  const before = dump(db);
+  assert.deepEqual(resumeApplyingProposals(db, { current: w0, now: at(1) }), []);
+  assert.equal(proposal(db, 'prop-x').status, 'applying');
+  assert.deepEqual(dump(db).reviews, before.reviews);
+});
+
 // ------------------------------------------------------------------ the per-home lock and the startup handshake
 
 async function lockHome() {
