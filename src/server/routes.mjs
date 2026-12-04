@@ -193,7 +193,7 @@ export async function handleApi(request, response, url, { db, config, artifactRo
   if (request.method === 'GET' && ['/api/dashboard/page', '/api/dashboard/summary'].includes(url.pathname)) {
     sendJson(response, 200, url.pathname.endsWith('/page')
       ? dashboardPage(db, url.searchParams, { aiPlatforms })
-      : dashboardSummary(db, { timeZone: config.timezone, aiPlatforms }));
+      : dashboardSummary(db, { timeZone: config.timezone, aiPlatforms, evidence: config.learning?.evidence }));
     return true;
   }
   const artifactMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/file$/);
@@ -370,7 +370,11 @@ export function dashboardPage(db, params, { now = Date.now(), aiPlatforms = [] }
   return { total: filtered.length, page, pageSize, fitCounts: counts, applications: dashboardPageDetails(db, ids) };
 }
 
-export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPlatforms = [] } = {}) {
+// Evidence thresholds for the fit comparison come from config `learning.evidence`; these defaults match it.
+export const EVIDENCE_DEFAULTS = Object.freeze({ matureDays: 21, minApplications: 20, maxAwaitingShare: 0.6 });
+
+export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPlatforms = [], evidence = {} } = {}) {
+  const thresholds = { ...EVIDENCE_DEFAULTS, ...Object.fromEntries(Object.entries(evidence ?? {}).filter(([, value]) => value != null)) };
   const index = dashboardIndex(db, { aiPlatforms });
   // Summary widgets explicitly need complete public task rows and the latest
   // deadline review, but never source JSON, other events or artifact details.
@@ -404,6 +408,7 @@ export function dashboardSummary(db, { now = Date.now(), timeZone = 'UTC', aiPla
     toApplyQueue: dashboardModel.toApplyQueue(orderedWaiting, { now, timeZone }),
     statusFlow: byFit.all,
     statusFlowByFit: byFit,
-    fitOutcomes: dashboardModel.fitOutcomes(index, { now }),
+    fitOutcomes: dashboardModel.fitOutcomes(index, { now, matureDays: thresholds.matureDays,
+      minSample: thresholds.minApplications, maxAwaitingShare: thresholds.maxAwaitingShare }),
   };
 }
