@@ -261,6 +261,26 @@ test('[LC] listed settled rows reopen through rejudge (fresh authorization); oth
   assert.deepEqual(reviewOf(db, 'p-neg2'), untouched);
 });
 
+test('[LC] a settled row reopened by an accept is not re-queued (or logged) again by the next replan\'s input check', async () => {
+  const db = await judgedHome({ 'p-neg': 'neg' });
+  applyTargetedRecheck(db, { before: w0, after: w1, affected: ['p-neg'], recheck: 'targeted', now: at(1), proposalId: 'prop-1' });
+  const reopened = reviewOf(db, 'p-neg');
+  assert.equal(JSON.parse(reopened.dep_hashes_json).invalidated, true);
+  const logs = replanLogs(db, 'p-neg').length;
+  const j = judges({});
+  const runtimeDeps = {};
+  for (const tier of ['primary', 'escalation']) runtimeDeps[tier] = (await buildJudgeRequest({ posting: {}, snapshot: { text: '' }, sections: [], inputs: in1, adapter: j[tier], tier })).deps.parts;
+  const comparison = dependencyComparison(db, in1);
+  replan(db, { inputs: in1, now: at(2), runtimeDeps, comparison });
+  assert.equal(replanLogs(db, 'p-neg').length, logs, 'no second replan log from the input check');
+  assert.deepEqual([reviewOf(db, 'p-neg').state, reviewOf(db, 'p-neg').stage], ['due', 'fetch'], 'still a fresh fetch');
+  // The runtime-dependency pass (worker.mjs, not changed here) still logs once for an invalidated row whose recorded
+  // runtime parts predate the change; that row is already due, so the write changes nothing but the log.
+  replanRuntimeDeps(db, { now: at(2), runtimeDeps, comparison, settled: new Set(), state: inputState(in1) });
+  assert.ok(replanLogs(db, 'p-neg').length <= logs + 1);
+  assert.equal(reviewOf(db, 'p-neg').state, 'due');
+});
+
 test('[LC] apply:false writes nothing and reports what apply would do', async () => {
   const db = await judgedHome({ 'p-h1': 'held', 'p-h2': 'held', 'p-neg': 'neg', 'p-due': 'due' });
   const before = dump(db);

@@ -163,7 +163,19 @@ export function applyTargetedRecheck(db, options) {
       if (!row) { report.skipped.unknown.push(id); continue; }
       if (row.merged_into) { report.skipped.merged.push(id); continue; }
       const result = rejudgeReviews(db, { postings: [id], now, apply });
-      if (apply ? result.requeued : result.selected) { report.reopenedSettled.push(id); continue; }
+      if (apply ? result.requeued : result.selected) {
+        report.reopenedSettled.push(id);
+        // rejudge does not record inputs; record the new facts/rules (invalidated, fresh) so the next replan does not
+        // re-queue and log the row a second time for the change this accept already acted on.
+        if (apply) {
+          const { depAliases: _aliases, keptByProposal: _kept, ...stored } = parseJson(db.prepare('SELECT dep_hashes_json FROM reviews WHERE posting_id=?').get(id).dep_hashes_json);
+          if (stored.inputs) {
+            db.prepare('UPDATE reviews SET dep_hashes_json=? WHERE posting_id=?')
+              .run(JSON.stringify({ ...stored, inputs: { ...stored.inputs, facts: after.state.facts, rules: after.state.rules }, invalidated: true }), id);
+          }
+        }
+        continue;
+      }
       for (const reason of Object.keys(result.skipped)) (report.skipped.settled[reason] ??= []).push(id);
     }
   };
