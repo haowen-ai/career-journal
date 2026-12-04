@@ -216,9 +216,11 @@ export async function reviewCommand(parsed, io, runtime = {}) {
         }
         if (!result) throw new Error('Current receipt missing');
         // --summary [zh]: one plain line (status, fetched/stored, judged, eligible, due left, holds, stop reason), then errors.
-        // Health flags lead the line; the two-run rule reads the daily receipt before this one (plan 2026-11-17).
-        const previous = options.summary && result.kind === 'daily' ? parseJson(context.db.prepare(`SELECT receipt_json FROM runs WHERE kind='daily' AND run_id<>?
-          AND started_at<=? ORDER BY started_at DESC LIMIT 1`).get(result.run_id ?? '', result.started ?? now)?.receipt_json, null) : null;
+        // Health flags lead the line; the two-run rule reads the daily receipt before this one of the same schedule: the same
+        // tag (a split nightly runs one tagged daily per part), or untagged with untagged (plan 2026-11-17; 2026-12-03).
+        const previous = options.summary && result.kind === 'daily' ? context.db.prepare(`SELECT receipt_json FROM runs WHERE kind='daily' AND run_id<>?
+          AND started_at<=? ORDER BY started_at DESC LIMIT 50`).all(result.run_id ?? '', result.started ?? now).map((row) => parseJson(row.receipt_json, null))
+          .find((item) => item && (item.tag ?? null) === (result.tag ?? null)) ?? null : null;
         emit(options.summary ? `${nightlySummary(result, { lang: options.summary === 'zh' ? 'zh' : 'en', previous })}${result.errors?.length ? `; ${JSON.stringify(result.errors)}` : ''}` : result); return reviewExitCode(result);
       }
       case 'daily-finalize': {
@@ -235,7 +237,8 @@ export async function reviewCommand(parsed, io, runtime = {}) {
           if (!match) throw new Error(`Invalid timing: ${value}`);
           timings[match[1]] = Number(match[2]);
         }
-        const receipt = await finalizeDailyReceipt(context.db, context.root, { dailyId: required(options['run-id'], '--run-id'), stages, now, timezone: context.config.timezone, timings });
+        const tag = options.tag === undefined ? null : String(required(options.tag, '--tag')).replace(/[^a-z0-9-]/g, '') || null;
+        const receipt = await finalizeDailyReceipt(context.db, context.root, { dailyId: required(options['run-id'], '--run-id'), stages, now, timezone: context.config.timezone, timings, tag });
         emit(receipt); return reviewExitCode(receipt);
       }
       case 'add': {

@@ -63,6 +63,8 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
   let receipt = null;
   let exit = 1;
   const cj = (...argv) => [...cli, ...argv, '--home', home];
+  // The tag names this daily's schedule: the report file suffix and the daily receipt's `tag`.
+  const suffix = String(tag ?? env.CJ_REPORT_TAG ?? '').replace(/[^a-z0-9-]/g, '');
   try {
     try {
       const config = JSON.parse(await readFile(path.join(root, 'config.json'), 'utf8'));
@@ -100,7 +102,7 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
         return { code, stdout };
       };
       const finish = async (retry = true) => {
-        const argv = cj('review', 'daily-finalize', '--run-id', dailyId, '--json');
+        const argv = cj('review', 'daily-finalize', '--run-id', dailyId, '--json', ...(suffix ? ['--tag', suffix] : []));
         for (const [name, status, runId] of stages) argv.push('--stage', `${name}=${status}${runId ? `:${runId}` : ''}`);
         for (const [name, ms] of Object.entries(timings)) argv.push('--timing', `${name}=${ms}`);
         const { code, stdout } = await run('finalize', argv, { final: true });
@@ -173,7 +175,6 @@ export async function runDaily({ home, cli, io, env = process.env, platform = pr
           await mkdir(settings.reportDir, { recursive: true });
           const temporary = path.join(settings.reportDir, `.${dailyId}.md`);
           await writeFile(temporary, written.stdout);
-          const suffix = String(tag ?? env.CJ_REPORT_TAG ?? '').replace(/[^a-z0-9-]/g, '');
           await rename(temporary, path.join(settings.reportDir, `${localDateFor(start, config.timezone)}${suffix ? `-${suffix}` : ''}.md`));
         }
         await run('prune', cj('prune', '--apply', '--run-id', `${dailyId}:prune`, '--parent-run-id', dailyId, '--protect', dailyId, '--json'),

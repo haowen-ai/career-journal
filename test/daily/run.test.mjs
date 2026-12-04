@@ -90,6 +90,7 @@ test('stage order and argv match the nightly, as a golden list', async () => wit
   assert.equal(existsSync(hits), false, 'the hits file is removed after annotate');
   const [finalize] = finalizeArgs(fake.calls);
   assert.deepEqual(finalize.slice(0, 7), ['review', 'daily-finalize', '--run-id', ID, '--json', '--home', home]);
+  assert.ok(!finalize.includes('--tag'), 'an untagged nightly passes no tag');
   const stages = finalize.flatMap((arg, index) => (finalize[index - 1] === '--stage' ? [arg] : []));
   assert.deepEqual(stages, [`scan=ok:${ID}:scan`, `review=ok:${ID}:review`, 'fit=ok', 'mail=ok', 'annotate=ok', 'report=ok', `prune=ok:${ID}:prune`]);
   const timings = finalize.flatMap((arg, index) => (finalize[index - 1] === '--timing' ? [arg.split('=')[0]] : []));
@@ -260,12 +261,18 @@ test('report file name with and without a tag, written atomically, in the config
     const fake = fakeExec();
     await daily(home, fake, { args: ['--tag', 'Work_day-1!'] });
     assert.deepEqual(await readdir(path.join(home, 'out')), ['2026-12-02-orkday-1.md']);
+    // The tag also names the schedule in the daily receipt, so the two-run health rule compares like with like.
+    const [finalizeArgv] = finalizeArgs(fake.calls);
+    assert.equal(finalizeArgv[finalizeArgv.indexOf('--tag') + 1], 'orkday-1');
     assert.ok(fake.calls.find((call) => call.name === 'report').argv.includes('zh'));
     assert.ok(fake.calls.find((call) => call.name === 'receipt').argv.join(' ').endsWith('--summary zh --home ' + home));
   }, { daily: { reportDir: 'out', lang: 'zh' } });
   await withHome(async (home) => {
-    await daily(home, fakeExec(), { env: { CJ_REPORT_TAG: 'workday' } });
+    const fake = fakeExec();
+    await daily(home, fake, { env: { CJ_REPORT_TAG: 'workday' } });
     assert.deepEqual(await readdir(path.join(home, '.career-journal', 'reports')), ['2026-12-02-workday.md']);
+    const [finalizeArgv] = finalizeArgs(fake.calls);
+    assert.equal(finalizeArgv[finalizeArgv.indexOf('--tag') + 1], 'workday');
   });
   await withHome(async (home) => {
     await daily(home, fakeExec({ report: { code: 1, stdout: 'partial' } }));

@@ -282,3 +282,13 @@ test('health flags lead the receipt line', () => {
   assert.deepEqual(nightlyFlags(edge).map((flag) => flag.code), [], 'no previous receipt: no two-run flag');
   assert.match(nightlySummary(quiet, { previous }), /^⚠ new postings 0; eligible 0 two runs in a row; review backlog 201 \(>200\); HTTP 429 lists 51 \(>50\) \| daily-x: /);
 });
+
+// Field finding 2026-12-03: the warning fired when size resolution halted the review and nothing was judged. Eligible 0
+// only counts when postings were judged, in this run and the previous one.
+test('eligible 0 two runs in a row needs judged > 0 in both receipts', () => {
+  const none = (judged) => daily({ review: { counts: { judged, eligible: 0 } } });
+  assert.deepEqual(nightlyFlags(none(3), { previous: none(2) }).map((flag) => flag.code), ['no_eligible_twice']);
+  assert.deepEqual(nightlyFlags(none(0), { previous: none(2) }), [], 'nothing judged tonight');
+  assert.deepEqual(nightlyFlags(none(3), { previous: none(0) }), [], 'nothing judged in the previous run');
+  assert.doesNotMatch(nightlySummary(none(0), { lang: 'zh', previous: none(0) }), /合格连续/);
+});

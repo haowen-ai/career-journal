@@ -64,14 +64,17 @@ const FLAG_TEXT = {
   backlog: { zh: (f) => `待审积压 ${f.value}（>${f.limit}）`, en: (f) => `review backlog ${f.value} (>${f.limit})` },
   rate_limited_lists: { zh: (f) => `429 限流列表 ${f.value}（>${f.limit}）`, en: (f) => `HTTP 429 lists ${f.value} (>${f.limit})` },
 };
-// `previous`: the daily receipt before this one (for the two-run eligible rule); without it that rule is not checked.
+// `previous`: the earlier daily receipt of the same schedule (same daily tag; see `review receipt --summary`) for the
+// two-run eligible rule; without it that rule is not checked. Eligible 0 counts only when postings were judged in both
+// runs: a run that judged nothing (e.g. stopped before judging) says nothing about eligibility.
 export function nightlyFlags(receipt, { previous = null, thresholds = HEALTH_THRESHOLDS } = {}) {
   const c = nightlyCounts(receipt);
   const flags = [];
   if (c.newPostings === 0) flags.push({ code: 'no_new_postings' });
   // Only runs that had a review stage count for the eligible rule.
   const reviewed = (item) => stageReceipts(item).some(isReview);
-  if (previous && reviewed(receipt) && reviewed(previous) && c.eligible === 0 && nightlyCounts(previous).eligible === 0) flags.push({ code: 'no_eligible_twice' });
+  const before = previous ? nightlyCounts(previous) : null;
+  if (before && reviewed(receipt) && reviewed(previous) && c.judged > 0 && before.judged > 0 && c.eligible === 0 && before.eligible === 0) flags.push({ code: 'no_eligible_twice' });
   if (c.dueLeft != null && c.dueLeft > thresholds.actionableDue) flags.push({ code: 'backlog', value: c.dueLeft, limit: thresholds.actionableDue });
   if (c.rateLimitedLists != null && c.rateLimitedLists > thresholds.rateLimitedLists) flags.push({ code: 'rate_limited_lists', value: c.rateLimitedLists, limit: thresholds.rateLimitedLists });
   return flags;

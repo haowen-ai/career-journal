@@ -106,3 +106,33 @@ test('daily health: the database may not grow past the configured share of its s
   await writeFile(path.join(home, '.career-journal', 'config.json'), JSON.stringify(config));
   assert.equal((await cli(['daily', 'health', '--home', home])).code, 1);
 }));
+
+// Field finding 2026-12-03: the nightly runs two tagged dailies ("other", then "workday"); the eligible-0 warning compared
+// each with whichever daily ran before it. It now reads the previous receipt of the same tag (untagged with untagged),
+// and only when both judged something.
+test('review receipt --summary compares eligible 0 with the previous daily of the same tag only', async () => withHome(async (home) => {
+  const nights = [
+    ['daily-2026-12-01-2100', 'other', '2026-12-02T03:00:00Z', 3],
+    ['daily-2026-12-01-2140', 'workday', '2026-12-02T03:40:00Z', 2],
+    ['daily-2026-12-02-2100', 'other', '2026-12-03T03:00:00Z', 4],
+    ['daily-2026-12-02-2140', 'workday', '2026-12-03T03:40:00Z', 0],
+    ['daily-2026-12-03-0100', null, '2026-12-03T07:00:00Z', 5],
+  ];
+  const { db } = await openHomeDatabase(home);
+  try {
+    for (const [id, , started, judged] of nights) {
+      db.prepare(`INSERT INTO runs(run_id,kind,parent_run_id,owner,started_at,heartbeat_at,finished_at,status,receipt_json) VALUES (?,'review',?,'t',?,?,?,'ok',?)`)
+        .run(`${id}:review`, id, started, started, started, JSON.stringify({ kind: 'review', counts: { judged, eligible: 0 }, backlog: { due: 0, actionable_due: 0, held: 0 } }));
+    }
+  } finally { db.close(); }
+  for (const [id, tag] of nights) {
+    const { code, io } = await cli(['review', 'daily-finalize', '--home', home, '--run-id', id, '--stage', `review=ok:${id}:review`, ...(tag ? ['--tag', tag] : []), '--json']);
+    assert.equal(code, 0, io.stderr);
+    assert.equal(JSON.parse(io.stdout).tag ?? null, tag);
+  }
+  const summary = async (id) => (await cli(['review', 'receipt', '--home', home, '--run-id', id, '--summary'])).io.stdout;
+  assert.match(await summary('daily-2026-12-02-2100'), /eligible 0 two runs in a row/, 'other after other, both judged');
+  assert.doesNotMatch(await summary('daily-2026-12-02-2140'), /eligible 0 two runs in a row/, 'workday judged 0 tonight');
+  assert.doesNotMatch(await summary('daily-2026-12-01-2140'), /eligible 0 two runs in a row/, 'first workday: the earlier other run is not its schedule');
+  assert.doesNotMatch(await summary('daily-2026-12-03-0100'), /eligible 0 two runs in a row/, 'no earlier untagged daily');
+}));

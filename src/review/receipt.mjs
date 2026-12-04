@@ -51,7 +51,9 @@ export async function readCurrentReceipt(home, { date, runId } = {}) {
   return { state: receipt.status === 'running' || !receipt.finished ? 'running' : 'finished', receipt };
 }
 // `timings` ({ stage: ms }, measured by the nightly wrapper) and the scan stage's own throughput block form `throughput`.
-export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, timezone, timings = {} }) {
+// `tag` (the `daily run --tag`, e.g. one part of a split nightly) names the schedule; receipts of the same tag are compared
+// by the nightly health rules. An untagged daily has no `tag` field.
+export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, timezone, timings = {}, tag = null }) {
   if (!timezone) throw new Error('Daily finalization requires a timezone');
   const stageRows = stages.map((stage) => {
     const row = stage.runId && db.prepare('SELECT * FROM runs WHERE run_id=?').get(stage.runId);
@@ -64,7 +66,7 @@ export async function finalizeDailyReceipt(db, home, { dailyId, stages, now, tim
   const throughput = { stageMs: timings, ...(scanThroughput ? { scan: scanThroughput } : {}) };
   const daily = { schema: 1, kind: 'daily', run_id: dailyId, run_date: localDate(now, timezone), parent_run_id: null,
     started: stages.map((s) => s.runId && db.prepare('SELECT started_at FROM runs WHERE run_id=?').get(s.runId)?.started_at).filter(Boolean).sort()[0] ?? now,
-    finished: now, status, worstExit: code, stages: stageRows, throughput,
+    ...(tag ? { tag } : {}), finished: now, status, worstExit: code, stages: stageRows, throughput,
     warnings: stageRows.flatMap((s) => s.receipt?.warnings ?? []), errors: stageRows.flatMap((s) => s.receipt?.errors ?? []) };
   // Final state of every list as far as known now; browser reads update it later (refreshDailyCoverage).
   const scanStage = stages.find((stage) => stage.name === 'scan' && stage.runId);
