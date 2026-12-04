@@ -95,6 +95,8 @@ export async function reviewWithContext(context, runtime = {}, options = {}) {
     deadlineMs: limitOption(options['deadline-min'] ?? budgets.deadlineMin, '--deadline-min', { integer: false }) * 60000,
     deadlineAt: options['deadline-at'], fetcher, judges, secondOpinion, jev, attemptDir: path.join(context.root, '.career-journal', 'attempts'),
     inputs: () => loadReviewInputs(context.root), hooks: runtime.review?.hooks ?? {},
+    // Held while a run reads profile inputs, so accepting a proposal never rewrites them mid-run (plan loop-1203).
+    proposalsLockFile: path.join(context.root, '.career-journal', 'proposals.lock'),
     // Company size is decided once per company before the judge loop (hook in worker.mjs): one Jev question,
     // then one codex call when Jev is in between. Tests and callers may inject the whole resolver or its parts.
     resolveCompanySizes: runtime.review?.resolveCompanySizes ?? reviewSizeResolver(context, inputs, runtime) });
