@@ -328,7 +328,11 @@ export function sourceOf(row, state = null) {
   // A rule settlement (gates.mjs) is never a source: it was decided from the title or the places alone.
   if (evidence.groupCopy || flags.includes(GROUP_FLAG) || evidence.provenance === 'automated' || evidence.ruleGate
     || flags.includes('title_rule') || flags.includes('location_rule') || flags.includes('term_location_rule')) return null;
-  const stored = parseJson(row.dep_hashes_json).inputs;
+  const dependencies = parseJson(row.dep_hashes_json);
+  // A row that kept its earlier verdict by the user's choice (an accepted proposal, targeted-recheck.mjs) was not
+  // judged under today's inputs, though they are recorded as its inputs: it is never a source.
+  if (dependencies.keptByProposal) return null;
+  const stored = dependencies.inputs;
   if (state) {
     if (!stored) return null;
     if (COMPARABLE_INPUTS.some((part) => JSON.stringify(stored[part] ?? null) !== JSON.stringify(state[part] ?? null))) return null;
