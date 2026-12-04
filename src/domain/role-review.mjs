@@ -8,7 +8,7 @@ import { REVIEW_APPROVED_EVENT, REVIEW_RESET_EVENT, REVIEW_VIA, userReviewOf } f
 export { userReviews, userReviewOf } from './role-review-state.mjs';
 
 // The dashboard's Apply / Skip buttons on a Preparing role (user ruling 2026-12-04).
-//  - Apply: a user_approved event (actor user). The role stays a lead; only approved roles go into an apply batch
+//  - Apply: a user_approved event (actor user). The role stays a lead and goes first when an apply batch is picked; a lead the user never marked still counts as Apply (user 2026-12-04)
 //    (`queue list --approved`), and a rule never withdraws a role while it is approved.
 //  - Skip: the existing user skip, `queue verify --result skip --actor user` (withdrawn, skip_owner user, review code
 //    user_declined, one answer in user_answers that the learning loop reads), marked as coming from the dashboard.

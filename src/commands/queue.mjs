@@ -182,7 +182,7 @@ export function programSiblings(db, { id = null, url = null } = {}, profile = nu
 // A lead flagged suspected_duplicate:<application id> (plan 2026-11-10) shows suspectedDuplicateOf and is listed after
 // the clean leads: the coordinator compares its job id and text with those applications before an apply batch.
 // approvedOnly (`queue list --approved`): only the leads the user approved with the dashboard's Apply button (12/04 ruling:
-// an apply batch takes only those). Every item carries userReview: 'approved', or null while the user has not decided.
+// approved roles go first in an apply batch; unmarked leads still count as Apply, user 2026-12-04). Every item carries userReview: 'approved', or null while the user has not decided.
 export function listQueue(db, profile = null, { direction = null, companyAliases, approvedOnly = false } = {}) {
   const statuses = ['prepared', ...SUBMITTED_STATUSES];
   const companyLoads = new Map();
