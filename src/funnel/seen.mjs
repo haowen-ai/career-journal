@@ -14,7 +14,7 @@ import { listsWithOpenQuarantine } from './quarantine.mjs';
 
 // ---- Rule refresh and listing signatures (plan 2026-11-17, docs/dev/incremental-rule-refresh.md) ----
 // Bump when classify/ingest code changes what a row becomes: every known listing is then classified once again.
-export const SCAN_RULES_REVISION = 2;
+export const SCAN_RULES_REVISION = 3;
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 // Canonical form of the scan policy: sorted keys, RegExps as /source/flags, functions dropped, the company-size view
 // by its signature() (src/review/company-size.mjs).
@@ -30,28 +30,31 @@ function canonical(value) {
 }
 // Every scan input that decides what a row becomes: the scan policy (scanPolicy in src/commands/scan.mjs), the search
 // profile and the code revision. A seen listing classified under another hash is classified again when next read.
-// `relaxedSizes`: companies the scan once dropped as small that were relaxed since (relaxedSizeDrops), so a size
-// correction in place in company-size.json (decided[] small → large, or a reset to unknown) is a rule change too.
-export function scanRulesHash({ policy = {}, profile, relaxedSizes = [] } = {}) {
-  return sha(JSON.stringify(canonical({ revision: SCAN_RULES_REVISION, policy, search: profile?.search ?? null, relaxedSizes: [...relaxedSizes].sort() })));
+// A learned company size is not part of it (companySizes signature()): a company the scan dropped as small that stops
+// being small releases only its own ids (releaseSizeDrops).
+export function scanRulesHash({ policy = {}, profile } = {}) {
+  return sha(JSON.stringify(canonical({ revision: SCAN_RULES_REVISION, policy, search: profile?.search ?? null })));
 }
-// The companies of scan_size_drops whose drop no longer holds or was lifted once: the size gate is off, the company is
-// not small now (large, or unknown after a size-cache reset), or its small size is a learned decision made after its
-// first drop. A learned decision is only made for an unknown company, so the last case is a company that was relaxed
-// and re-decided small by the review, which settles those postings itself (field finding 2026-12-04). It stays in the
-// set: otherwise every nightly re-decision changed the hash and every list lost its baseline and early stop.
-export function relaxedSizeDrops(db, policy = {}) {
+// At the start of a scan, inside its lease: every seen id last dropped for a company that is no longer small (large,
+// unknown after a size-cache reset, or the size gate off) loses its rules hash and its mark, and each list holding one
+// loses its complete-read mark, so the next read classifies those ids again without early stop. A company that only
+// becomes small (the review deciding an unknown size) marks nothing: the review settles those postings itself
+// (field finding 2026-12-04: hashing such decisions changed the rules hash nearly every night). Returns the companies.
+export function releaseSizeDrops(db, policy = {}) {
   const sizes = policy.companySizes;
-  if (!sizes?.sizeOf) return [];
-  const gateOn = sizes.enabled !== false;
-  const decidedAfter = (company, since) => {
-    const evidence = sizes.evidenceOf?.(company);
-    const decidedAt = Date.parse(evidence?.source === 'decided' ? evidence.at ?? '' : '');
-    return Number.isFinite(decidedAt) && decidedAt > Date.parse(since ?? '');
-  };
-  return db.prepare('SELECT company,first_dropped_at FROM scan_size_drops ORDER BY company').all()
-    .filter((row) => !gateOn || sizes.sizeOf(row.company) !== 'small' || decidedAfter(row.company, row.first_dropped_at))
-    .map((row) => row.company);
+  const small = (company) => Boolean(sizes?.sizeOf) && sizes.enabled !== false && sizes.sizeOf(company) === 'small';
+  const released = db.prepare('SELECT DISTINCT size_drop FROM seen_ids WHERE size_drop IS NOT NULL').all().map((row) => row.size_drop)
+    .filter((company) => !small(company));
+  if (!released.length) return [];
+  const unmarkLists = db.prepare(`UPDATE seen_baselines SET rules_hash=NULL WHERE rules_hash IS NOT NULL AND EXISTS
+    (SELECT 1 FROM seen_ids s WHERE s.size_drop=? AND s.source=seen_baselines.source AND s.partition=seen_baselines.partition)`);
+  const release = db.prepare('UPDATE seen_ids SET rules_hash=NULL,size_drop=NULL WHERE size_drop=?');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const company of released) { unmarkLists.run(company); release.run(company); }
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+  return released;
 }
 
 // Sources whose providers may deliver a known listing without its detail fields (the CareerOps known-listings file).

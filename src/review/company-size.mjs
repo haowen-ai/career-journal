@@ -57,8 +57,8 @@ export function companySizes({ large = [], small = [], decided = [], defenseExcl
     },
     // What the scan's size gate depends on, for the scan rules hash (src/funnel/seen.mjs): the hand-kept lists and
     // the defense exclusions. A learned decision is left out: it only fills an unknown size, and an unknown size is
-    // never a scan drop. A company the scan did drop and that is no longer small is hashed from scan_size_drops
-    // (relaxedSizeDrops), so a learned flip of a company the scan never dropped changes nothing (field finding 2026-12-04).
+    // never a scan drop. A company the scan dropped that stops being small releases its own ids instead
+    // (releaseSizeDrops in src/funnel/seen.mjs; field finding 2026-12-04).
     signature() {
       return { enabled, explicit: [...explicit.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
         defenseExcluded: [...defenseExcluded].sort() };

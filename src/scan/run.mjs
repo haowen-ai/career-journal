@@ -12,7 +12,7 @@ import { fetchCareerOpsRoles } from './sources/careerops.mjs';
 import { DEFAULT_SIMPLIFY_TIMEOUT_MS, fetchSimplify, simplifyUrls } from './sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
 import { assertScanOwner } from '../funnel/scan-lease.mjs';
-import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, relaxedSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
+import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, releaseSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
 import { previousLaneWeights } from './lane-weights.mjs';
 import { settleQuarantine } from '../funnel/quarantine.mjs';
 import { detailScreenInput } from '../integrations/careerops-detail-gate.mjs';
@@ -114,7 +114,9 @@ export async function runScan(options) {
     const baselines = incremental?.enabled ? baselinedLists(db) : new Set();
     // Plan 2026-11-17: the rules every row of this run is classified under; a seen id classified under other rules is
     // classified again, and a list's early stop waits for a complete read under these rules.
-    const rulesHash = scanRulesHash({ policy, profile, relaxedSizes: relaxedSizeDrops(db, policy) });
+    const rulesHash = scanRulesHash({ policy, profile });
+    // Ids dropped for a company that is no longer small are classified again on this read (field finding 2026-12-04).
+    if (incremental?.enabled) releaseSizeDrops(db, policy);
     const deferredLists = new Set();
     const ingestedLists = new Set();
     const ingest = [];

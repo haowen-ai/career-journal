@@ -21,15 +21,18 @@
    location-exempt-brands.json, role-direction.json, title-screen.json, review-policy `engagementSignals`),
    `profile.search`, and a code constant `SCAN_RULES_REVISION` (bumped when classify/ingest code changes what a row
    becomes). RegExps serialize as `/source/flags`; functions are dropped; the company-size object contributes
-   `signature()`: enabled, the explicit large/small lists and defenseExcluded. Learned decisions (unknown → small or
-   unknown → large) do not change it: an unknown size is never a scan drop, so those rows were stored and are handled
-   by the review stage; hashing them would force a full pass every night. The hash also takes every company the scan
-   once dropped as small (table `scan_size_drops`) that was relaxed since: no longer small (an in-place correction of
-   `decided[]` small → large, or a size-cache reset to unknown), or small again by a learned decision made after its
-   first drop. The last case keeps a relaxed company in the set when the review re-decides it small (field finding
-   2026-12-04: after the 11/30 size-cache reset each nightly re-decision changed the hash, so every list lost its
-   baseline and early stop every day). A learned flip of a company the scan never dropped hid no listing and changes
-   nothing.
+   `signature()`: enabled, the explicit large/small lists and defenseExcluded. Learned decisions do not change the
+   hash: they only fill an unknown size, an unknown size is never a scan drop, and the review stage settles the
+   postings of a company it finds small. A company the scan did drop that stops being small (an in-place correction of
+   `decided[]` small → large, or a size-cache reset to unknown) is handled per listing: each `seen_ids` row keeps
+   `size_drop`, the company it was last dropped for as small (migration 015). At the start of each incremental scan
+   `releaseSizeDrops` clears `rules_hash` and `size_drop` of every row whose company is no longer small, and
+   `seen_baselines.rules_hash` of each list holding one, so those ids are classified again on the next read without
+   early stop, and no other list is touched. (Field finding 2026-12-04: the earlier design hashed every dropped company
+   that was not small, including unknown ones; after the 11/30 size-cache reset each nightly re-decision of such a
+   company as small changed the hash, so every list lost its baseline and early stop every day. Table
+   `scan_size_drops` is no longer written or read.) `SCAN_RULES_REVISION` 3 makes the first scan after this change
+   classify every row once, which fills `size_drop`.
    Each `seen_ids` row stores the `rules_hash` it was last classified under. A known id is skipped only when its
    `rules_hash` equals the current one (and the signature matches, step 2). So a partial or failed read after a rule
    change cannot stamp unread ids as current: each id is re-classified the next time it is actually read.

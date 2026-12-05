@@ -9,9 +9,9 @@ test('dry run plans schema versions 1 through 8 without writing', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-db-'));
   try {
     const db = openDatabase(path.join(home, 'career-journal.db'));
-    assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     assert.throws(() => db.prepare('SELECT * FROM applications').all(), /no such table/);
-    assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
     for (const name of ['applications', 'application_events', 'artifacts', 'email_accounts', 'automations', 'decision_traces', 'application_tasks', 'schema_migrations']) assert.ok(tables.includes(name), name);
     const accountColumns = new Set(db.prepare('PRAGMA table_info(email_accounts)').all().map((column) => column.name));
@@ -62,8 +62,8 @@ test('migration 3 creates application_tasks with constraints, defaults, index, a
 test('an already-migrated version 2 database upgrades through version 10 in place', async () => withDatabase(async (db) => {
   assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 2) }).applied, [1, 2]);
   insertApplication(db, 'kept');
-  assert.deepEqual(migrate(db, { dryRun: true }).pending, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  assert.deepEqual(migrate(db).applied, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.deepEqual(migrate(db, { dryRun: true }).pending, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(migrate(db).applied, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
   assert.equal(db.prepare("SELECT company FROM applications WHERE id = 'kept'").get().company, 'Acme');
   assert.equal(db.prepare('SELECT COUNT(*) count FROM application_tasks').get().count, 0);
   assert.deepEqual(db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row })), [
@@ -81,6 +81,7 @@ test('an already-migrated version 2 database upgrades through version 10 in plac
     { version: 12, name: 'quarantined-listings' },
     { version: 13, name: 'sighting-observation-index' },
     { version: 14, name: 'learning-loop' },
+    { version: 15, name: 'seen-size-drop' },
   ]);
   assert.deepEqual(migrate(db).applied, []);
 }));
@@ -123,7 +124,7 @@ test('migration 14 creates the answer log and proposals, and backfills user revi
   const bare = log('p-3', 'user', '{}');
   log('p-3', 'user', 'not json');
   log('p-1', 'delivery', JSON.stringify({ actor: 'coordinator', result: 'skip', reason: 'rule' }));
-  assert.deepEqual(migrate(db).applied, [14]);
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 14) }).applied, [14]);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
   for (const name of ['user_answers', 'proposals']) assert.ok(tables.includes(name), name);
   const proposalColumns = db.prepare('PRAGMA table_info(proposals)').all().map((column) => column.name);
@@ -144,5 +145,13 @@ test('migration 14 creates the answer log and proposals, and backfills user revi
   assert.throws(() => proposal('b', 'fact', 'pending', 'e1'), /UNIQUE constraint failed/);
   assert.throws(() => proposal('c', 'rule', 'pending', 'e2'), /CHECK constraint failed/);
   assert.throws(() => proposal('d', 'fact', 'open', 'e3'), /CHECK constraint failed/);
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 14) }).applied, []);
+}));
+
+test('migration 15 adds the size-drop mark to seen ids', async () => withDatabase(async (db) => {
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 14) }).applied.at(-1), 14);
+  assert.deepEqual(migrate(db).applied, [15]);
+  assert.ok(db.prepare('PRAGMA table_info(seen_ids)').all().some((column) => column.name === 'size_drop'));
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='seen_ids_size_drop_idx'").get());
   assert.deepEqual(migrate(db).applied, []);
 }));

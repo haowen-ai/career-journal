@@ -155,10 +155,11 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
     // Plan 2026-11-17: every enumerated row marks its id as present; a classified row stamps the rules it was classified
     // under, its signature and its posting; a deferred row clears its rules hash so the next run reads it with details.
     const unmarkList = seen ? statement(db, 'UPDATE seen_baselines SET rules_hash=NULL WHERE source=? AND partition=?') : null;
-    const recordSizeDrop =statement(db, 'INSERT OR IGNORE INTO scan_size_drops (company,first_dropped_at) VALUES (?,?)');
     const touchSeen = seen ? statement(db, 'UPDATE seen_ids SET last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
     const deferSeen = seen ? statement(db, 'UPDATE seen_ids SET rules_hash=NULL,last_seen_at=?,last_run_id=? WHERE source=? AND partition=? AND listing_id=?') : null;
-    const stampSeen = seen ? statement(db, `UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?
+    // size_drop: the company a row was dropped for as small, so a later size correction releases exactly this id
+    // (releaseSizeDrops, src/funnel/seen.mjs).
+    const stampSeen = seen ? statement(db, `UPDATE seen_ids SET signature=?,rules_hash=?,posting_id=COALESCE(?,posting_id),last_seen_at=?,last_run_id=?,size_drop=?
       WHERE source=? AND partition=? AND listing_id=?`) : null;
     // Open quarantined rows of this list, read once per source: a valid row with the same key closes one.
     const quarantinedKeys = new Map();
@@ -210,15 +211,13 @@ export function ingestBatch(db, { runId, source, partition, records, now, policy
           }
           if (remember.run(record.source, partition, key, canonicalUrl(record.url), now, runId ?? null).changes) counts.new += 1;
           const merged = mergedSignature(previous?.signature ?? null, signature);
-          stamp = (postingId) => stampSeen.run(merged, seen.rulesHash ?? null, postingId ?? null, now, runId ?? null, record.source, partition, key);
+          stamp = (postingId, sizeDrop = null) => stampSeen.run(merged, seen.rulesHash ?? null, postingId ?? null, now, runId ?? null, sizeDrop, record.source, partition, key);
         }
       }
       const classification = classifyRole(record, { policy, profile });
-      // A company the scan dropped as small: if it stops being small, the scan rules hash changes (src/funnel/seen.mjs).
-      if (classification.code === 'company_small') recordSizeDrop.run(record.company, now);
       const counted = countOnly(db, record, classification, context);
       if (counted) {
-        stamp?.(counted.known);
+        stamp?.(counted.known, classification.code === 'company_small' ? record.company : null);
         counts.countedOnly += 1;
         const key = classification.kind === 'drop' ? classification.code : 'unlisted';
         counts.countedOnlyBy[key] = (counts.countedOnlyBy[key] ?? 0) + 1;
