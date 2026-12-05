@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.5] - 2026-12-05
+
+### Changed
+
+- The nightly Workday scan now reads every list newest-first, including lists of 2,000 or more postings, which 3.0.4 still read in full with their keyword searches (relevance-ordered, so they could not stop early). A list falls back to its full read only when its newest-first read reaches Workday's 2,000-posting paging limit; that list is marked and tries the newest-first read again after its next weekly full read. Measured live on 652 Workday lists: 42 minutes and 4,308 requests, against 73 minutes for the 3.0.3 nightly read; 650 lists stopped early and one (Hy-Vee) fell back. CareerOps is pinned to `1.40.0-cj.5`. No database migration.
+
 ## [3.0.4] - 2026-12-04
 
 ### Changed
