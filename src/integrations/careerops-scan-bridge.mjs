@@ -129,6 +129,17 @@ export function nightlyWalkFor(providerId, partition, { watermarks, earlyStop, r
     ...(Array.isArray(streams) ? { streams: [...streams] } : {}) };
 }
 
+// The stored read plan for a read of a nightly-walk provider that is not a walk (a full read, due or forced by a mark):
+// { streams, confirmPages } with the walk's confirmPages, or null. career-ops 1.40.0-cj.7 judges order:two-block by the
+// walk's confirm pages and carries a received mark forward when the read does not check the order of the plan's
+// streams (a keyword-only plan checks none), so the mark does not drop on every full read.
+export function storedPlanFor(providerId, partition, { earlyStop, readPlans = new Map() }) {
+  const walk = earlyStop?.nightlyWalk;
+  if (!walk || !walk.providers.includes(providerId)) return null;
+  const streams = readPlans.get(partition)?.streams;
+  return Array.isArray(streams) ? { streams: [...streams], confirmPages: walk.confirmPages } : null;
+}
+
 // Rewrites portals.yml text: drops the top-level title_filter and location_filter blocks and
 // appends an internship-only title filter. Every other block, including tracked_companies,
 // is kept as written.
@@ -217,7 +228,12 @@ export const DEFAULT_SCAN_CONCURRENCY = 8;
 export const RETRY_DELAYS_MS = Object.freeze([2_000, 5_000]);
 const TRANSIENT_MESSAGE = /\babort|\btimed? ?out\b|timeout|fetch failed|socket|network|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR/i;
 
+// A redirect the provider refused (career-ops redirect:'error'; Workday sends a list it will not serve to its outage
+// page, wd1 2026-12-05) is a definite answer: the same request is redirected again, so it is not retried.
+const REFUSED_REDIRECT = /unexpected redirect/i;
+
 export function isTransientError(error) {
+  if (REFUSED_REDIRECT.test(`${error?.message ?? ''} ${error?.cause?.message ?? ''}`)) return false;
   const status = Number(error?.status ?? error?.statusCode);
   if (Number.isInteger(status) && status > 0) return status === 429 || status >= 500;
   return TRANSIENT_MESSAGE.test(`${error?.name ?? ''} ${error?.message ?? ''} ${error?.cause?.code ?? ''} ${error?.cause?.message ?? ''}`);
@@ -436,6 +452,10 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
           }
           const walk = nightlyWalkFor(provider.id ?? resolved.id ?? null, partition, { watermarks, earlyStop, readPlans }, now());
           if (walk) ctx.workdayIncremental = walk;
+          else {
+            const stored = storedPlanFor(provider.id ?? resolved.id ?? null, partition, { earlyStop, readPlans });
+            if (stored) ctx.workdayStoredPlan = stored;
+          }
           if (detailWanted && provider.id === 'workday') ctx.titleWanted = (title, job) => !job || detailWanted({ ...job, company: job.company ?? entry.name, partition });
           jobs = await provider.fetch(request, ctx);
           break;

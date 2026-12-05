@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { collectCareerOpsRaw, earlyStopBound, fullReadDue, nightlyWalkFor, readIncrementalInput } from '../../src/integrations/careerops-scan-bridge.mjs';
+import { collectCareerOpsRaw, earlyStopBound, fullReadDue, isTransientError, nightlyWalkFor, readIncrementalInput } from '../../src/integrations/careerops-scan-bridge.mjs';
 import { advanceWatermarks, incrementalSettings, readPlansOf } from '../../src/funnel/seen.mjs';
 import { freshDb } from '../support/funnel-v3.mjs';
 
@@ -153,4 +153,42 @@ test('the marks persist: provider read plan -> bridge item -> list_watermarks.re
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+// career-ops 1.40.0-cj.7: a read that is not a walk gets the stored plan too (ctx.workdayStoredPlan), with the walk's
+// confirmPages. A keyword-only full read checks no list order, so the provider carries a received order:two-block
+// forward instead of dropping it (live diagnosis 2026-12-05: lists swung between a walk and a full read).
+test('a full read gets the stored plan and the walk confirmPages (ctx.workdayStoredPlan); a walk gets it in ctx.workdayIncremental', async () => {
+  const name = notDueToday.slice('workday:'.length);
+  const seen = [];
+  const provider = { id: 'workday', fetch: async (_entry, ctx) => { seen.push({ walk: ctx.workdayIncremental ?? null, stored: ctx.workdayStoredPlan ?? null }); return []; } };
+  const night = (readPlans) => collectCareerOpsRaw({ portals: { tracked_companies: [{ name }] }, providers: { workday: provider },
+    resolveProvider: async () => ({ provider, id: 'workday' }), makeHttpCtx: async () => ({}), sleep: async () => {},
+    knownListings: new Map([[notDueToday, new Set(['R1'])]]), watermarks: new Map([[notDueToday, NOW - DAY]]), readPlans, earlyStop, now: () => NOW });
+  const twoBlock = [...MARKED_PLAN, 'order:two-block'];
+  await night(new Map([[notDueToday, { streams: twoBlock, fullReadAt: NOW - 2 * DAY }]]));
+  assert.deepEqual(seen[0], { walk: null, stored: { streams: twoBlock, confirmPages: 1 } }, 'marked list: full read with the stored plan');
+  await night(new Map([[notDueToday, { streams: MARKED_PLAN, fullReadAt: NOW - 8 * DAY }]]));
+  assert.deepEqual(seen[1], { walk: null, stored: { streams: MARKED_PLAN, confirmPages: 1 } }, 'full read due: the stored plan too');
+  await night(new Map([[notDueToday, { streams: MARKED_PLAN, fullReadAt: NOW - 2 * DAY }]]));
+  assert.equal(seen[2].stored, null, 'a walk carries the plan in ctx.workdayIncremental');
+  assert.deepEqual(seen[2].walk.streams, MARKED_PLAN);
+  await night(new Map());
+  assert.deepEqual(seen[3], { walk: null, stored: null }, 'no stored plan, nothing handed over');
+});
+
+// A refused redirect (wd1 lists sent to the Workday outage page, 2026-12-05) is a definite answer: the same request
+// is redirected again, so the bridge does not retry it, and the error it stores names the redirect.
+test('a refused redirect is not retried and its error names the redirect', async () => {
+  const refused = () => new TypeError('fetch failed: unexpected redirect (HTTP 302 to https://wd1.myworkdaysite.com/wday/drs/outage)', { cause: new Error('unexpected redirect') });
+  assert.equal(isTransientError(refused()), false);
+  assert.equal(isTransientError(Object.assign(new TypeError('fetch failed'), { cause: new Error('unexpected redirect') })), false, 'older message shape');
+  assert.equal(isTransientError(new TypeError('fetch failed: ECONNRESET', { cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) })), true);
+  let calls = 0;
+  const provider = { id: 'workday', fetch: async () => { calls += 1; throw refused(); } };
+  const result = await collectCareerOpsRaw({ portals: { tracked_companies: [{ name: 'Outage Co' }] }, providers: { workday: provider },
+    resolveProvider: async () => ({ provider, id: 'workday' }), makeHttpCtx: async () => ({}), sleep: async () => {} });
+  assert.equal(calls, 1);
+  assert.equal(result.partitions[0].status, 'error');
+  assert.match(result.partitions[0].error, /unexpected redirect \(HTTP 302 to https:\/\/wd1\.myworkdaysite\.com\/wday\/drs\/outage\)/);
 });
