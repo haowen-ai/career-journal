@@ -82,6 +82,8 @@ export function earlyStopBound(providerId, partition, { known, watermarks, early
 }
 
 const DAY_MS = 86_400_000;
+// career-ops WORKDAY_TWO_BLOCK_MARK (providers/workday.mjs, 1.40.0-cj.4): a read-plan entry, not a query stream.
+const TWO_BLOCK_MARK = 'order:two-block';
 // The night (0 .. nights-1) of a list's weekly full read: a stable hash of the list name.
 function fullReadSlot(partition, nights) {
   return Number.parseInt(createHash('sha256').update(String(partition)).digest('hex').slice(0, 8), 16) % nights;
@@ -113,6 +115,8 @@ export function nightlyWalkFor(providerId, partition, { watermarks, earlyStop, r
   if (!Number.isFinite(watermark)) return null;
   if (!Number.isFinite(earlyStop.fullReadAfterDays?.[providerId])) return null;
   if (fullReadDueFor(providerId, partition, earlyStop, readPlans, nowMs)) return null;
+  // A list whose last read saw a dated block after its undated rows: a walk could stop before the second block.
+  if (readPlans.get(partition)?.streams?.includes(TWO_BLOCK_MARK)) return null;
   return { beforeMs: watermark - walk.marginHours * 3_600_000, confirmPages: walk.confirmPages };
 }
 

@@ -36,6 +36,12 @@ test('a list with a recent clean read and a full read not due gets the walk, bou
   assert.deepEqual(nightlyWalkFor('workday', notDueToday, input(notDueToday, { known: [] }), NOW)?.confirmPages, 2, 'known ids are not needed');
 });
 
+test('a list whose last read saw a dated block after its undated rows (order:two-block) is read in full', () => {
+  const marked = input(notDueToday);
+  marked.readPlans.set(notDueToday, { streams: [WHOLE, 'order:two-block'], fullReadAt: NOW - 2 * DAY });
+  assert.equal(nightlyWalkFor('workday', notDueToday, marked, NOW), null);
+});
+
 test('a rules change (no watermark under the current rules hash) forces a full read', () => {
   assert.equal(nightlyWalkFor('workday', notDueToday, input(notDueToday, { watermark: null }), NOW), null);
 });
