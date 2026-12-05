@@ -13,8 +13,10 @@ export const CONFIG_SCHEMA_VERSION = 1;
 // watermark minus marginHours (Workday day labels: a posting labelled N days ago was posted less than 24 h after
 // listedAt - N days, so 24 h is enough; replays 2026-12-04 with 1 confirm page missed 0 postings dated after the last read); the student facet
 // and keyword queries run only on full-read nights. spreadFullReads: each list's weekly full read falls on one night
-// chosen by a hash of the list, so no night reads every list in full. maxPostings: a list at or over this size keeps its
-// full plan (its nightly new postings cost more pages to walk than its student facet and terms).
+// chosen by a hash of the list, so no night reads every list in full. maxPostings: how far a walk may go (rows of the
+// walked stream; every list is walked whatever its size). 2000 is Workday's own offset ceiling, the only hard limit. A
+// walk that reaches it before a page older than the bound reads the full plan and marks the list order:walk-too-long,
+// so it is not walked again until its next full read rewrites the plan.
 export const DEFAULT_INCREMENTAL = Object.freeze({ enabled: true, earlyStop: Object.freeze({ providers: Object.freeze(['oraclecloud', 'taleo', 'apple', 'workday']), marginHours: 72,
   fullReadAfterDays: Object.freeze({ workday: 7 }), confirmPages: 2,
   nightlyWalk: Object.freeze({ providers: Object.freeze(['workday']), marginHours: 24, confirmPages: 1, maxPostings: 2000, spreadFullReads: true }) }) });

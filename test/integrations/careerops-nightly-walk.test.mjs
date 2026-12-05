@@ -1,5 +1,5 @@
 // Nightly incremental Workday read (plan 2026-12-04): a list whose last clean read was under the same rules and whose
-// weekly full read is not due gets ctx.workdayIncremental (career-ops 1.40.0-cj.4): the provider walks only the
+// weekly full read is not due gets ctx.workdayIncremental (career-ops 1.40.0-cj.5): the provider walks only the
 // newest-first stream down to two pages dated before the bound. The weekly full read is spread across nights by a
 // hash of the list, so no night reads every list in full. Synthetic data only.
 import test from 'node:test';
@@ -22,7 +22,7 @@ const input = (partition, { watermark = NOW - DAY, fullReadAt = NOW - 2 * DAY, k
   known: new Map([[partition, new Set(known)]]), watermarks: watermark == null ? new Map() : new Map([[partition, watermark]]), earlyStop,
   readPlans: new Map([[partition, { streams: [WHOLE], fullReadAt }]]) });
 
-test('defaults: the nightly walk is on for Workday, 24 h margin, one confirm page, lists of 2000+ keep the full plan, full reads spread', () => {
+test('defaults: the nightly walk is on for Workday, 24 h margin, one confirm page, walks capped at the 2000-row offset ceiling, full reads spread', () => {
   assert.deepEqual(earlyStop.nightlyWalk, { providers: ['workday'], marginHours: 24, confirmPages: 1, maxPostings: 2000, spreadFullReads: true });
   const custom = incrementalSettings({ scan: { incremental: { earlyStop: { nightlyWalk: { providers: [], marginHours: 48 } } } } }).earlyStop.nightlyWalk;
   assert.deepEqual(custom, { providers: [], marginHours: 48, confirmPages: 1, maxPostings: 2000, spreadFullReads: true });
@@ -40,6 +40,12 @@ test('a list with a recent clean read and a full read not due gets the walk, bou
 test('a list whose last read saw a dated block after its undated rows (order:two-block) is read in full', () => {
   const marked = input(notDueToday);
   marked.readPlans.set(notDueToday, { streams: [WHOLE, 'order:two-block'], fullReadAt: NOW - 2 * DAY });
+  assert.equal(nightlyWalkFor('workday', notDueToday, marked, NOW), null);
+});
+
+test('a list whose last walk passed maxPostings (order:walk-too-long) gets no walk until a full read rewrites its plan', () => {
+  const marked = input(notDueToday);
+  marked.readPlans.set(notDueToday, { streams: [WHOLE, 'order:walk-too-long'], fullReadAt: NOW - 2 * DAY });
   assert.equal(nightlyWalkFor('workday', notDueToday, marked, NOW), null);
 });
 

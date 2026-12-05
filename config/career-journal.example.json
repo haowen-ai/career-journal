@@ -32,7 +32,7 @@
   },
   "careerOps": {
     "root": null,
-    "pinnedVersion": "1.40.0-cj.4",
+    "pinnedVersion": "1.40.0-cj.5",
     "entrypoint": "career-journal-adapter.mjs"
   },
   "scan": {
