@@ -55,14 +55,13 @@ export function companySizes({ large = [], small = [], decided = [], defenseExcl
       this.decided.push(entry);
       if (!explicit.has(key(entry.company))) { learned.set(key(entry.company), entry.size); entries.set(key(entry.company), entry); }
     },
-    // What the scan's size gate depends on, for the scan rules hash (src/funnel/seen.mjs): the explicit lists, the
-    // defense exclusions, and every company once decided small that is no longer small. A learned decision that
-    // only fills an unknown size is left out: an unknown size is never a scan drop, so it never hid a listing.
+    // What the scan's size gate depends on, for the scan rules hash (src/funnel/seen.mjs): the hand-kept lists and
+    // the defense exclusions. A learned decision is left out: it only fills an unknown size, and an unknown size is
+    // never a scan drop. A company the scan did drop and that is no longer small is hashed from scan_size_drops
+    // (relaxedSizeDrops), so a learned flip of a company the scan never dropped changes nothing (field finding 2026-12-04).
     signature() {
-      const relaxed = new Set();
-      for (const entry of this.decided) if (entry.size === 'small' && this.sizeOf(entry.company) !== 'small') relaxed.add(key(entry.company));
       return { enabled, explicit: [...explicit.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        defenseExcluded: [...defenseExcluded].sort(), relaxed: [...relaxed].sort() };
+        defenseExcluded: [...defenseExcluded].sort() };
     },
   };
 }

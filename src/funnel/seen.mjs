@@ -30,17 +30,28 @@ function canonical(value) {
 }
 // Every scan input that decides what a row becomes: the scan policy (scanPolicy in src/commands/scan.mjs), the search
 // profile and the code revision. A seen listing classified under another hash is classified again when next read.
-// `relaxedSizes`: companies the scan once dropped as small that are no longer small (relaxedSizeDrops), so a size
-// correction in place in company-size.json (decided[] small → large) is a rule change too.
+// `relaxedSizes`: companies the scan once dropped as small that were relaxed since (relaxedSizeDrops), so a size
+// correction in place in company-size.json (decided[] small → large, or a reset to unknown) is a rule change too.
 export function scanRulesHash({ policy = {}, profile, relaxedSizes = [] } = {}) {
   return sha(JSON.stringify(canonical({ revision: SCAN_RULES_REVISION, policy, search: profile?.search ?? null, relaxedSizes: [...relaxedSizes].sort() })));
 }
+// The companies of scan_size_drops whose drop no longer holds or was lifted once: the size gate is off, the company is
+// not small now (large, or unknown after a size-cache reset), or its small size is a learned decision made after its
+// first drop. A learned decision is only made for an unknown company, so the last case is a company that was relaxed
+// and re-decided small by the review, which settles those postings itself (field finding 2026-12-04). It stays in the
+// set: otherwise every nightly re-decision changed the hash and every list lost its baseline and early stop.
 export function relaxedSizeDrops(db, policy = {}) {
   const sizes = policy.companySizes;
   if (!sizes?.sizeOf) return [];
   const gateOn = sizes.enabled !== false;
-  return db.prepare('SELECT company FROM scan_size_drops ORDER BY company').all().map((row) => row.company)
-    .filter((company) => !gateOn || sizes.sizeOf(company) !== 'small');
+  const decidedAfter = (company, since) => {
+    const evidence = sizes.evidenceOf?.(company);
+    const decidedAt = Date.parse(evidence?.source === 'decided' ? evidence.at ?? '' : '');
+    return Number.isFinite(decidedAt) && decidedAt > Date.parse(since ?? '');
+  };
+  return db.prepare('SELECT company,first_dropped_at FROM scan_size_drops ORDER BY company').all()
+    .filter((row) => !gateOn || sizes.sizeOf(row.company) !== 'small' || decidedAfter(row.company, row.first_dropped_at))
+    .map((row) => row.company);
 }
 
 // Sources whose providers may deliver a known listing without its detail fields (the CareerOps known-listings file).

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { freshDb, T0, at } from '../support/funnel-v3.mjs';
 import { record, PROFILE, SCREENING_POLICY } from '../support/funnel-v3-fixtures.mjs';
 import { runScan } from '../../src/scan/run.mjs';
-import { scanRulesHash, listingSignature, signatureMatches, knownListingsOf, baselinedLists } from '../../src/funnel/seen.mjs';
+import { scanRulesHash, relaxedSizeDrops, listingSignature, signatureMatches, knownListingsOf, baselinedLists } from '../../src/funnel/seen.mjs';
 import { companySizes } from '../../src/review/company-size.mjs';
 import { setup } from '../../src/commands/setup.mjs';
 import { openHomeDatabase } from '../../src/runtime/home.mjs';
@@ -37,11 +37,48 @@ test('rules hash: same inputs same hash; a reallowed company, a size, a RegExp o
   assert.notEqual(h, scanRulesHash({ ...base, profile: { search: { ...PROFILE.search, countries: ['US', 'CA'] } } }));
 });
 
-test('rules hash: a learned size that only fills an unknown keeps the hash; a learned flip small → large changes it', () => {
+test('rules hash: a learned size that only fills an unknown keeps the hash; so does a learned flip of a company the scan never dropped', () => {
   const sizes = (decided) => ({ policy: { companySizes: companySizes({ decided }) }, profile: PROFILE });
   const h = scanRulesHash(sizes([{ company: 'Tiny Co', size: 'small' }]));
   assert.equal(h, scanRulesHash(sizes([{ company: 'Tiny Co', size: 'small' }, { company: 'New Small Co', size: 'small' }, { company: 'New Big Co', size: 'large' }])));
-  assert.notEqual(h, scanRulesHash(sizes([{ company: 'Tiny Co', size: 'small' }, { company: 'Tiny Co', size: 'large' }])));
+  // Field finding 2026-12-04: McCarthy Building Companies was decided small, then large 25 s later. The scan never dropped
+  // it, so no listing was hidden; the flip changed the hash and threw away every list's early stop. A flip of a company
+  // the scan did drop is in relaxedSizeDrops (scan_size_drops), tested below.
+  assert.equal(h, scanRulesHash(sizes([{ company: 'Tiny Co', size: 'small' }, { company: 'Tiny Co', size: 'large' }])));
+});
+
+const sizesHash = (db, policy) => scanRulesHash({ policy, profile, relaxedSizes: relaxedSizeDrops(db, policy) });
+test('rules hash: a dropped company reset to unknown counts once; its later re-decision as small keeps the hash (field finding 2026-12-04)', async () => {
+  const db = freshDb();
+  const tiny = (n) => role(n, { company: 'Tiny Co' });
+  const learned = (decided) => ({ ...SCREENING_POLICY, companySizes: companySizes({ decided }) });
+  const before = learned([{ company: 'Tiny Co', size: 'small', by: 'model', at: at(-1) }]);
+  await boardScan(db, 'scan-1', T0, [tiny(1), tiny(2)], { policy: before });
+  assert.equal((await boardScan(db, 'scan-2', at(1), [tiny(1), tiny(2)], { policy: before })).counts.skippedKnown, 2);
+  // The size cache is reset (2026-11-30): Tiny Co is unknown, so its dropped ids are read again and go to review.
+  const reset = learned([]);
+  assert.notEqual(sizesHash(db, reset), sizesHash(db, before));
+  const reread = await boardScan(db, 'scan-3', at(2), [tiny(1), tiny(2)], { policy: reset });
+  assert.equal(reread.counts.skippedKnown, 0, 'the relaxation re-applies to the skipped ids');
+  assert.equal(postingsOf(db, 'Tiny Co'), 2);
+  // The review decides Tiny Co small again (the nightly size cache growth). The review stage settles those postings
+  // itself; the scan rules stay the same, so known ids keep being skipped and early stop keeps its baseline.
+  const redecided = learned([{ company: 'Tiny Co', size: 'small', by: 'model', at: at(2.5) }]);
+  assert.equal(sizesHash(db, redecided), sizesHash(db, reset));
+  assert.equal((await boardScan(db, 'scan-4', at(3), [tiny(1), tiny(2)], { policy: redecided })).counts.skippedKnown, 2);
+  // Unknown → large after the reset changes nothing either: the company already counts as relaxed.
+  assert.equal(sizesHash(db, learned([{ company: 'Tiny Co', size: 'large', by: 'model', at: at(2.5) }])), sizesHash(db, reset));
+  // A hand edit to the explicit lists is still a rule change.
+  assert.notEqual(sizesHash(db, { ...SCREENING_POLICY, companySizes: companySizes({ small: ['Tiny Co'] }) }), sizesHash(db, reset));
+});
+
+test('rules hash: a company newly dropped as small does not change the hash', async () => {
+  const db = freshDb();
+  const policy = { ...SCREENING_POLICY, companySizes: companySizes({ decided: [{ company: 'Tiny Co', size: 'small', by: 'model', at: at(-1) }] }) };
+  const h = sizesHash(db, policy);
+  await boardScan(db, 'scan-1', T0, [role(1, { company: 'Tiny Co' })], { policy });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM scan_size_drops').get().n, 1);
+  assert.equal(sizesHash(db, policy), h);
 });
 
 test('a rule change re-applies to known ids: a counted-only size drop becomes a stored review once, then skipping resumes', async () => {
