@@ -1,5 +1,5 @@
 // Nightly incremental Workday read (plan 2026-12-04): a list whose last clean read was under the same rules and whose
-// weekly full read is not due gets ctx.workdayIncremental (career-ops 1.40.0-cj.5): the provider walks only the
+// weekly full read is not due gets ctx.workdayIncremental (career-ops 1.40.0-cj.5; the stored plan rides along since cj.6): the provider walks only the
 // newest-first stream down to two pages dated before the bound. The weekly full read is spread across nights by a
 // hash of the list, so no night reads every list in full. Synthetic data only.
 import test from 'node:test';
@@ -8,7 +8,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { collectCareerOpsRaw, earlyStopBound, fullReadDue, nightlyWalkFor, readIncrementalInput } from '../../src/integrations/careerops-scan-bridge.mjs';
-import { incrementalSettings } from '../../src/funnel/seen.mjs';
+import { advanceWatermarks, incrementalSettings, readPlansOf } from '../../src/funnel/seen.mjs';
+import { freshDb } from '../support/funnel-v3.mjs';
 
 const DAY = 86_400_000;
 const WHOLE = JSON.stringify(['', []]);
@@ -32,7 +33,7 @@ test('defaults: the nightly walk is on for Workday, 24 h margin, one confirm pag
 });
 
 test('a list with a recent clean read and a full read not due gets the walk, bound = watermark - marginHours', () => {
-  assert.deepEqual(nightlyWalkFor('workday', notDueToday, input(notDueToday), NOW), { beforeMs: NOW - DAY - 24 * 3_600_000, confirmPages: 1, maxPostings: 2000 });
+  assert.deepEqual(nightlyWalkFor('workday', notDueToday, input(notDueToday), NOW), { beforeMs: NOW - DAY - 24 * 3_600_000, confirmPages: 1, maxPostings: 2000, streams: [WHOLE] });
   assert.equal(nightlyWalkFor('oraclecloud', notDueToday, input(notDueToday), NOW), null, 'only listed providers');
   assert.deepEqual(nightlyWalkFor('workday', notDueToday, input(notDueToday, { known: [] }), NOW)?.confirmPages, 1, 'known ids are not needed');
 });
@@ -89,7 +90,66 @@ test('the input file carries nightlyWalk and the bridge hands the provider ctx.w
     await collectCareerOpsRaw({ portals: { tracked_companies: [{ name }] }, providers: { workday: provider },
       resolveProvider: async () => ({ provider, id: 'workday' }), makeHttpCtx: async () => ({}), sleep: async () => {},
       knownListings: parsed.known, watermarks: parsed.watermarks, readPlans: parsed.readPlans, earlyStop: parsed.earlyStop, now: () => NOW });
-    assert.deepEqual(seen, [{ beforeMs: NOW - DAY - 24 * 3_600_000, confirmPages: 1, maxPostings: 2000 }]);
+    assert.deepEqual(seen, [{ beforeMs: NOW - DAY - 24 * 3_600_000, confirmPages: 1, maxPostings: 2000, streams: [WHOLE] }]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// career-ops 1.40.0-cj.6: a Workday read records what its US filter discovery learned as read-plan marks
+// (us-facet:<parameter>=<value id> or us-facet:none, unlocated:yes|no). The bridge stores them with the plan, the
+// database keeps them, and the next night's walk gets them back in ctx.workdayIncremental.streams.
+const US_STREAM = JSON.stringify(['', [['locationCountry', ['us']]]]);
+const MARKED_PLAN = [US_STREAM, 'unlocated:no', 'us-facet:locationCountry=us'];
+
+test('the walk carries the stored plan, marks included; no stored plan, no streams', () => {
+  const marked = input(notDueToday);
+  marked.readPlans.set(notDueToday, { streams: MARKED_PLAN, fullReadAt: NOW - 2 * DAY });
+  assert.deepEqual(nightlyWalkFor('workday', notDueToday, marked, NOW)?.streams, MARKED_PLAN);
+  const none = input(notDueToday);
+  none.readPlans.set(notDueToday, { streams: null, fullReadAt: NOW - 2 * DAY });
+  const walk = nightlyWalkFor('workday', notDueToday, none, NOW);
+  assert.ok(walk && !('streams' in walk));
+  // The order marks still win over the new ones.
+  marked.readPlans.set(notDueToday, { streams: [...MARKED_PLAN, 'order:two-block'], fullReadAt: NOW - 2 * DAY });
+  assert.equal(nightlyWalkFor('workday', notDueToday, marked, NOW), null);
+  marked.readPlans.set(notDueToday, { streams: [...MARKED_PLAN, 'order:walk-too-long'], fullReadAt: NOW - 2 * DAY });
+  assert.equal(nightlyWalkFor('workday', notDueToday, marked, NOW), null);
+});
+
+test('the marks persist: provider read plan -> bridge item -> list_watermarks.read_plan -> next night\'s ctx.workdayIncremental.streams', async () => {
+  const name = notDueToday.slice('workday:'.length);
+  const reads = [];
+  const provider = { id: 'workday', fetch: async (_entry, ctx) => {
+    reads.push(ctx.workdayIncremental ?? null);
+    const jobs = [];
+    Object.defineProperty(jobs, 'collection', { value: { status: 'early_stopped' }, enumerable: false });
+    Object.defineProperty(jobs, 'readPlan', { value: { streams: MARKED_PLAN }, enumerable: false });
+    return jobs;
+  } };
+  const night = async (readPlans, watermarks) => collectCareerOpsRaw({ portals: { tracked_companies: [{ name }] }, providers: { workday: provider },
+    resolveProvider: async () => ({ provider, id: 'workday' }), makeHttpCtx: async () => ({}), sleep: async () => {},
+    knownListings: new Map([[notDueToday, new Set(['R1'])]]), watermarks, readPlans, earlyStop, now: () => NOW });
+  const first = await night(new Map([[notDueToday, { streams: [WHOLE], fullReadAt: NOW - 2 * DAY }]]), new Map([[notDueToday, NOW - DAY]]));
+  assert.deepEqual(reads[0].streams, [WHOLE]);
+  const item = first.partitions.find((p) => p.partition === notDueToday);
+  assert.deepEqual(item.readPlan, MARKED_PLAN);
+  const db = freshDb();
+  const startedAt = new Date(NOW - DAY).toISOString();
+  const fullReadAt = new Date(NOW - 2 * DAY).toISOString();
+  db.prepare('INSERT INTO list_watermarks (source,partition,completed_at,run_id,read_plan,full_read_at) VALUES (?,?,?,?,?,?)')
+    .run('careerops', notDueToday, fullReadAt, 'scan-0', JSON.stringify([WHOLE]), fullReadAt);
+  assert.equal(advanceWatermarks(db, { runId: 'scan-1', startedAt, sources: [{ source: 'careerops', ...item, status: 'empty', rawCount: 0 }], ingested: new Set() }), 1);
+  const stored = readPlansOf(db, 'careerops', { [notDueToday]: startedAt });
+  assert.deepEqual(stored[notDueToday], { streams: MARKED_PLAN, fullReadAt });
+  // The next night reads the plan the way the input file hands it over.
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cj-walk-'));
+  try {
+    const file = path.join(dir, 'inc.json');
+    await writeFile(file, JSON.stringify({ known: { [notDueToday]: ['R1'] }, watermarks: { [notDueToday]: startedAt }, readPlans: stored, earlyStop }));
+    const parsed = readIncrementalInput(file);
+    await night(parsed.readPlans, parsed.watermarks);
+    assert.deepEqual(reads[1].streams, MARKED_PLAN);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

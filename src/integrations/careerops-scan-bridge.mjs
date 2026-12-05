@@ -84,7 +84,7 @@ export function earlyStopBound(providerId, partition, { known, watermarks, early
 
 const DAY_MS = 86_400_000;
 // career-ops WORKDAY_TWO_BLOCK_MARK and WORKDAY_WALK_TOO_LONG_MARK (providers/workday.mjs, 1.40.0-cj.5): read-plan
-// entries, not query streams.
+// entries, not query streams. The us-facet:/unlocated: marks (1.40.0-cj.6) travel in the same plan; only the provider reads them.
 const TWO_BLOCK_MARK = 'order:two-block';
 const WALK_TOO_LONG_MARK = 'order:walk-too-long';
 // The night (0 .. nights-1) of a list's weekly full read: a stable hash of the list name.
@@ -108,9 +108,11 @@ function fullReadDueFor(providerId, partition, earlyStop, readPlans, nowMs) {
 }
 
 // The nightly incremental read (plan 2026-12-04) for one list, or null when the list must be read with its full plan:
-// { beforeMs, confirmPages } for a listed provider whose list had a clean read under the current rules (a watermark;
-// a rules change drops it) and whose full read is not due. The provider then walks only its newest-first stream down
-// to `confirmPages` pages dated before `beforeMs`; no known ids or order are needed.
+// { beforeMs, confirmPages, maxPostings?, streams? } for a listed provider whose list had a clean read under the current
+// rules (a watermark; a rules change drops it) and whose full read is not due. The provider then walks only its
+// newest-first stream down to `confirmPages` pages dated before `beforeMs`; no known ids or order are needed. `streams`
+// is the list's stored read plan: career-ops 1.40.0-cj.6 reads its us-facet:/unlocated: marks (what the last read's US
+// filter discovery learned) and skips that discovery, re-emitting the marks in the plan it reports.
 export function nightlyWalkFor(providerId, partition, { watermarks, earlyStop, readPlans = new Map() }, nowMs = Date.now()) {
   const walk = earlyStop?.nightlyWalk;
   if (!walk || !walk.providers.includes(providerId)) return null;
@@ -122,7 +124,9 @@ export function nightlyWalkFor(providerId, partition, { watermarks, earlyStop, r
   if (readPlans.get(partition)?.streams?.includes(TWO_BLOCK_MARK)) return null;
   // A list whose last walk passed maxPostings and fell back to its full plan: walked again after its next full read.
   if (readPlans.get(partition)?.streams?.includes(WALK_TOO_LONG_MARK)) return null;
-  return { beforeMs: watermark - walk.marginHours * 3_600_000, confirmPages: walk.confirmPages, ...(Number.isInteger(walk.maxPostings) ? { maxPostings: walk.maxPostings } : {}) };
+  const streams = readPlans.get(partition)?.streams;
+  return { beforeMs: watermark - walk.marginHours * 3_600_000, confirmPages: walk.confirmPages, ...(Number.isInteger(walk.maxPostings) ? { maxPostings: walk.maxPostings } : {}),
+    ...(Array.isArray(streams) ? { streams: [...streams] } : {}) };
 }
 
 // Rewrites portals.yml text: drops the top-level title_filter and location_filter blocks and
