@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.2] - 2026-12-04
+
+### Fixed
+
+- Incremental scans no longer restart from a full read almost every night. The scan rules fingerprint counted companies whose size was still unknown, so each nightly review that decided a few of them small changed the fingerprint and dropped every list's baseline. The fingerprint now covers only the hand-kept size lists and settings; a company that stops being small (a correction or a reset) re-reads only the postings that were hidden for it. Database migration 015 adds the column that records this. The first night after updating reads every list once.
+
 ## [3.0.1] - 2026-12-04
 
 ### Changed
