@@ -101,9 +101,10 @@ function spooledBatch(directory, source, spoolFile) {
 // ({ partition: ISO }) and `earlyStop` ({ providers, marginHours }) go in the same file: a listed provider may stop
 // paging a date-ordered list early (plan 2026-11-14 v3.1). `laneWeights` ({ entry name: ms }, the previous scan's fetch
 // times) lets the bridge start the slowest hosts first (plan v4). `detailScreen` ({ screen, database }, careerops-detail-gate.mjs)
-// lets Workday skip the detail request of rows the classifier drops anyway. File: { known, watermarks, earlyStop, elapsed, detailScreen }.
+// lets Workday skip the detail request of rows the classifier drops anyway. `readPlans` ({ partition: { streams, fullReadAt } }, seen.mjs
+// readPlansOf): the plan of each watermark's read and the list's last full read. File: { known, watermarks, readPlans, earlyStop, elapsed, detailScreen }.
 export const KNOWN_LISTINGS_FILE = 'known-listings.json';
-export async function fetchCareerOpsRoles(enabled, careerOpsConfig, dependencies = {}, { onBatch, knownListings = null, watermarks = null, earlyStop = null, laneWeights = null, detailScreen = null } = {}) {
+export async function fetchCareerOpsRoles(enabled, careerOpsConfig, dependencies = {}, { onBatch, knownListings = null, watermarks = null, readPlans = null, earlyStop = null, laneWeights = null, detailScreen = null } = {}) {
   const skipped = (detail) => ({ sources: [{ source: 'careerops', partition: 'all', status: 'skipped', count: 0, rawCount: 0, truncated: false, detail }], batches: [], roles: [] });
   if (!enabled) return skipped('not enabled in the profile');
   const health = await (dependencies.detect ?? detectCareerOpsScan)(careerOpsConfig ?? {});
@@ -137,7 +138,7 @@ export async function fetchCareerOpsRoles(enabled, careerOpsConfig, dependencies
       knownListingsFile = path.join(spoolDir, KNOWN_LISTINGS_FILE);
       writeFileSync(knownListingsFile, JSON.stringify({
         known: hasKnown ? Object.fromEntries(Object.entries(knownListings).map(([partition, ids]) => [partition, [...ids]])) : {},
-        watermarks: watermarks ?? {}, ...(earlyStop ? { earlyStop } : {}), ...(hasWeights ? { elapsed: laneWeights } : {}), ...(detailScreen ? { detailScreen } : {}) }));
+        watermarks: watermarks ?? {}, ...(readPlans ? { readPlans } : {}), ...(earlyStop ? { earlyStop } : {}), ...(hasWeights ? { elapsed: laneWeights } : {}), ...(detailScreen ? { detailScreen } : {}) }));
     }
     const parsed = parseCareerOpsRaw(await (dependencies.run ?? runCareerOpsScan)({ ...(careerOpsConfig ?? {}), scanSpoolDir: spoolDir, ...(knownListingsFile ? { knownListingsFile } : {}) }, { ...dependencies, ...live }));
     if (parsed.spoolFiles) {

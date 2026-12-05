@@ -40,27 +40,46 @@ const IDENTITY_FIELDS = new Set(['id', 'sourceId', 'source', 'company', 'company
   'applyUrl', 'hostedUrl', 'jobUrl', 'location', 'locations', 'requisitionId', 'jobReqId', 'partition', 'listingId', 'externalId']);
 
 // What CAREER JOURNAL knows about each baselined list (src/scan/sources/careerops.mjs writes it):
-// { known: { partition: [ids] }, watermarks: { partition: ISO }, earlyStop: { providers, marginHours }, elapsed: { name: ms },
-// detailScreen: { screen, database } (careerops-detail-gate.mjs) }.
-// Returns { known: Map(partition → Set), watermarks: Map(partition → ms), earlyStop, laneWeights: Map(entry name → ms), detailScreen }.
-// No file, nothing known.
+// { known: { partition: [ids] }, watermarks: { partition: ISO }, readPlans: { partition: { streams, fullReadAt } },
+// earlyStop: { providers, marginHours, fullReadAfterDays, confirmPages }, elapsed: { name: ms }, detailScreen: { screen, database } (careerops-detail-gate.mjs) }.
+// Returns { known: Map(partition → Set), watermarks: Map(partition → ms), readPlans: Map(partition → { streams, fullReadAt: ms | null }),
+// earlyStop, laneWeights: Map(entry name → ms), detailScreen }. No file, nothing known.
 export function readIncrementalInput(file) {
-  const empty = { known: new Map(), watermarks: new Map(), earlyStop: null, laneWeights: new Map(), detailScreen: null };
+  const empty = { known: new Map(), watermarks: new Map(), readPlans: new Map(), earlyStop: null, laneWeights: new Map(), detailScreen: null };
   if (!file) return empty;
   const parsed = JSON.parse(readFileSync(file, 'utf8')) ?? {};
   const known = new Map(Object.entries(parsed.known ?? {}).map(([partition, ids]) => [partition, new Set(Array.isArray(ids) ? ids.map(String) : [])]));
   const watermarks = new Map(Object.entries(parsed.watermarks ?? {}).map(([partition, iso]) => [partition, Date.parse(iso)]).filter(([, ms]) => Number.isFinite(ms)));
+  const readPlans = new Map(Object.entries(parsed.readPlans ?? {}).map(([partition, plan]) => {
+    const fullReadAt = Date.parse(plan?.fullReadAt ?? '');
+    return [partition, { streams: Array.isArray(plan?.streams) ? plan.streams.map(String) : null, fullReadAt: Number.isFinite(fullReadAt) ? fullReadAt : null }];
+  }));
   const early = parsed.earlyStop;
-  const earlyStop = early && Array.isArray(early.providers) && Number.isFinite(early.marginHours) ? { providers: early.providers.map(String), marginHours: early.marginHours } : null;
+  const earlyStop = early && Array.isArray(early.providers) && Number.isFinite(early.marginHours) ? { providers: early.providers.map(String), marginHours: early.marginHours,
+    ...(early.fullReadAfterDays && typeof early.fullReadAfterDays === 'object' ? { fullReadAfterDays: early.fullReadAfterDays } : {}),
+    ...(Number.isInteger(early.confirmPages) ? { confirmPages: early.confirmPages } : {}) } : null;
   const laneWeights = new Map(Object.entries(parsed.elapsed ?? {}).filter(([, ms]) => Number.isFinite(ms) && ms >= 0));
-  return { known, watermarks, earlyStop, laneWeights, detailScreen: parsed.detailScreen ?? null };
+  return { known, watermarks, readPlans, earlyStop, laneWeights, detailScreen: parsed.detailScreen ?? null };
 }
 
-// The bound below which a fully known, date-ordered page may end the read of this list, or null.
-export function earlyStopBound(providerId, partition, { known, watermarks, earlyStop }) {
+// Providers whose early stop is checked against the stored read plan (they report jobs.readPlan): no stored plan, no
+// bound. Workday (career-ops 1.40.0-cj.3) is the only one; an older provider build that reports no plan never gets a
+// bound for these lists, so it can never stop on the old rule.
+const PLAN_CHECKED_PROVIDERS = new Set(['workday']);
+// The bound below which a fully known, date-ordered page may end the read of this list, or null. A provider with a
+// fullReadAfterDays limit gets no bound unless the list's last full read (readPlans) is on record and younger than the
+// limit: the list is then read to its end, which becomes the new full read (Workday shadow test 2026-12-04).
+export function earlyStopBound(providerId, partition, { known, watermarks, earlyStop, readPlans = new Map() }, nowMs = Date.now()) {
   if (!earlyStop || !earlyStop.providers.includes(providerId) || !known.get(partition)?.size) return null;
   const watermark = watermarks.get(partition);
-  return Number.isFinite(watermark) ? watermark - earlyStop.marginHours * 3_600_000 : null;
+  if (!Number.isFinite(watermark)) return null;
+  if (PLAN_CHECKED_PROVIDERS.has(providerId) && !Array.isArray(readPlans.get(partition)?.streams)) return null;
+  const maxDays = earlyStop.fullReadAfterDays?.[providerId];
+  if (Number.isFinite(maxDays)) {
+    const fullReadAt = readPlans.get(partition)?.fullReadAt;
+    if (!Number.isFinite(fullReadAt) || nowMs - fullReadAt > maxDays * 86_400_000) return null;
+  }
+  return watermark - earlyStop.marginHours * 3_600_000;
 }
 
 // Rewrites portals.yml text: drops the top-level title_filter and location_filter blocks and
@@ -305,7 +324,7 @@ export function searchMeta(search, entry = {}) {
 // partition is an error with `plannedBrowserRead: true`, so `scan failed-lists` still hands it to that step.
 // The returned `providerStats` holds each provider's `requestStats()` (Workday: requests, 429s, detail requests).
 export async function collectCareerOpsRaw({ portals, providers, resolveProvider, makeHttpCtx, sleep = defaultSleep, retryDelaysMs = RETRY_DELAYS_MS,
-  concurrency = 1, spoolDir, onPartition, knownListings = new Map(), watermarks = new Map(), earlyStop = null, laneWeights = new Map(),
+  concurrency = 1, spoolDir, onPartition, knownListings = new Map(), watermarks = new Map(), readPlans = new Map(), earlyStop = null, laneWeights = new Map(),
   families = null, now = Date.now, delay = defaultSleep, detailWanted = null }) {
   // `enabled: false` turns an entry off (CareerOps's own scan skips it too); it then leaves the
   // configured inventory, so its partition is retired instead of failing every night.
@@ -360,8 +379,14 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
           const ctx = limiters && (shared(family) || families.splitByHost.has(String(providerId)))
             ? withRequestBudget(timed, (url) => familyOfRequest(providerId, url, families.splitByHost, family), limiters, (ms) => { rateWaitMs += ms; }) : timed;
           if (known?.size) ctx.isKnownListing = (job) => known.has(nativeListingId(job));
-          const bound = earlyStopBound(provider.id ?? resolved.id ?? null, partition, { known: knownListings, watermarks, earlyStop });
-          if (bound != null) ctx.earlyStopBeforeMs = bound;
+          const bound = earlyStopBound(provider.id ?? resolved.id ?? null, partition, { known: knownListings, watermarks, earlyStop, readPlans }, now());
+          if (bound != null) {
+            ctx.earlyStopBeforeMs = bound;
+            // Workday stops only on a query stream the read behind this bound used, after this many old known pages.
+            const streams = readPlans.get(partition)?.streams;
+            if (Array.isArray(streams)) ctx.earlyStopStreams = streams;
+            if (Number.isInteger(earlyStop?.confirmPages)) ctx.earlyStopConfirmPages = earlyStop.confirmPages;
+          }
           if (detailWanted && provider.id === 'workday') ctx.titleWanted = (title, job) => !job || detailWanted({ ...job, company: job.company ?? entry.name, partition });
           jobs = await provider.fetch(request, ctx);
           break;
@@ -409,7 +434,9 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
         ...(search ? searchMeta(search, request) : {}),
         // A provider that knows how many jobs a whole board has reports it; health uses it to tell a shrinking site from a lost read.
         ...(!search && Number.isFinite(jobs.boardTotal) ? { boardTotal: jobs.boardTotal } : {}),
-        ...(collection ? { collection, collectionMode: collection === 'early_stopped' ? 'early_stopped' : 'full' } : {}), ...familyMeta() };
+        ...(collection ? { collection, collectionMode: collection === 'early_stopped' ? 'early_stopped' : 'full' } : {}),
+        // The query streams of a clean read (Workday jobs.readPlan), stored with the watermark it moves.
+        ...(collection && Array.isArray(jobs.readPlan?.streams) ? { readPlan: jobs.readPlan.streams.map(String) } : {}), ...familyMeta() };
     } catch (error) {
       // The company and its careers page travel with a failed list, for the browser read that follows it.
       partitions[index] = { partition, status: 'error', count: 0, rawCount: 0, error: error.message, truncated: scope.capDetected, capDetected: scope.capDetected, attempts, elapsedMs: elapsed(),
@@ -560,12 +587,12 @@ async function rawWorker(root) {
   const spoolDir = process.env.CAREER_JOURNAL_SCAN_SPOOL || undefined;
   // careerOps.scanFamilies, checked by CAREER JOURNAL before the scan starts and checked again here.
   const families = process.env.CAREER_JOURNAL_SCAN_FAMILIES ? parseScanFamilies(JSON.parse(process.env.CAREER_JOURNAL_SCAN_FAMILIES)) : null;
-  const { known, watermarks, earlyStop, laneWeights, detailScreen } = readIncrementalInput(process.env.CAREER_JOURNAL_KNOWN_LISTINGS);
+  const { known, watermarks, readPlans, earlyStop, laneWeights, detailScreen } = readIncrementalInput(process.env.CAREER_JOURNAL_KNOWN_LISTINGS);
   const detailGate = detailScreen ? createDetailGate(detailScreen) : null;
   try {
     return await collectCareerOpsRaw({ portals, providers, resolveProvider: registry.resolveProvider, makeHttpCtx: http.makeHttpCtx,
       concurrency: positive(process.env.CAREER_JOURNAL_SCAN_CONCURRENCY) ?? DEFAULT_SCAN_CONCURRENCY, spoolDir, families,
-      knownListings: known, watermarks, earlyStop, laneWeights, ...(detailGate ? { detailWanted: detailGate.wanted } : {}),
+      knownListings: known, watermarks, readPlans, earlyStop, laneWeights, ...(detailGate ? { detailWanted: detailGate.wanted } : {}),
       // A spooled entry is announced as soon as its file is written: one complete JSON line per entry, before
       // the result line that main() prints last. The roles stay in the file, so each line is small.
       ...(spoolDir ? { onPartition: (partition) => process.stdout.write(`${JSON.stringify({ event: PARTITION_EVENT, partition })}\n`) } : {}) });

@@ -12,7 +12,7 @@ import { fetchCareerOpsRoles } from './sources/careerops.mjs';
 import { DEFAULT_SIMPLIFY_TIMEOUT_MS, fetchSimplify, simplifyUrls } from './sources/simplify.mjs';
 import { redact } from '../runtime/redact.mjs';
 import { assertScanOwner } from '../funnel/scan-lease.mjs';
-import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, recordBaselines, releaseSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
+import { advanceWatermarks, baselinedLists, knownListingsOf, listKey, readPlansOf, recordBaselines, releaseSizeDrops, scanRulesHash, watermarksOf } from '../funnel/seen.mjs';
 import { previousLaneWeights } from './lane-weights.mjs';
 import { settleQuarantine } from '../funnel/quarantine.mjs';
 import { detailScreenInput } from '../integrations/careerops-detail-gate.mjs';
@@ -22,9 +22,10 @@ import { detailScreenInput } from '../integrations/careerops-detail-gate.mjs';
 // the returned `batches`. Every other batch is returned for the caller to ingest after collection.
 // `knownListings` ({ partition: Set(listing ids) } of baselined CareerOps lists, or null) lets a provider skip the
 // detail requests of listings the journal already has (plan 2026-11-14 v2 step 2).
-// `watermarks` ({ partition: ISO } of baselined lists) and `earlyStop` (config) let Oracle Cloud / Taleo / Apple stop early.
+// `watermarks` ({ partition: ISO } of baselined lists) and `earlyStop` (config) let Oracle Cloud / Taleo / Apple / Workday stop early;
+// `readPlans` ({ partition: { streams, fullReadAt } }, readPlansOf) say which streams the watermark's read used and when the list was last read in full.
 // `detailScreen` lets Workday skip the detail request of rows the classifier drops anyway (careerops-detail-gate.mjs).
-export async function collectRoles(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs, deadlineAt, clock = Date.now, onBatch, knownListings = null, watermarks = null, earlyStop = null, laneWeights = null, detailScreen = null } = {}) {
+export async function collectRoles(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs, deadlineAt, clock = Date.now, onBatch, knownListings = null, watermarks = null, readPlans = null, earlyStop = null, laneWeights = null, detailScreen = null } = {}) {
   const parts = [];
   const beforeDeadline = () => !deadlineAt || clock() < Date.parse(deadlineAt);
   const options = (defaultTimeoutMs = 30_000) => ({ timeoutMs: deadlineAt ? Math.max(1, Math.min(timeoutMs ?? defaultTimeoutMs, Date.parse(deadlineAt) - clock())) : timeoutMs });
@@ -43,7 +44,7 @@ export async function collectRoles(profile, { fetchImpl, careerOpsConfig, career
   if (beforeDeadline()) {
     const config = { ...careerOpsConfig };
     if (deadlineAt) config.scanTimeoutMs = Math.max(1, Math.min(config.scanTimeoutMs ?? Infinity, Date.parse(deadlineAt) - clock()));
-    parts.push(await fetchCareerOpsRoles(profile.sources.careerOps, config, careerOpsDependencies, { onBatch, knownListings, watermarks, earlyStop, laneWeights, detailScreen }));
+    parts.push(await fetchCareerOpsRoles(profile.sources.careerOps, config, careerOpsDependencies, { onBatch, knownListings, watermarks, readPlans, earlyStop, laneWeights, detailScreen }));
   }
   const settings = profile.sources.simplify;
   const urls = simplifyUrls(settings);
@@ -169,13 +170,14 @@ export async function runScan(options) {
     };
     const knownListings = baselines.size ? knownListingsOf(db, 'careerops', baselines, { rulesHash }) : null;
     const watermarks = baselines.size ? watermarksOf(db, 'careerops', baselines, { rulesHash }) : null;
+    const readPlans = watermarks ? readPlansOf(db, 'careerops', watermarks) : null;
     // Read before this run's own receipt exists: the previous finished scan's fetch time per entry (plan v4).
     const laneWeights = previousLaneWeights(db);
     // Plan 2026-11-18 item 7: the worker reads the database itself (read-only) to keep the detail request of any row tied to a stored posting.
     const screen = databasePath ? detailScreenInput(policy, profile) : null;
     const collectStarted = performance.now();
     collected = await (collect ?? collectRoles)(profile, { fetchImpl, careerOpsConfig, careerOpsDependencies, timeoutMs: options.timeoutMs, deadlineAt, clock, onBatch,
-      knownListings, watermarks, earlyStop: incremental?.earlyStop ?? null, laneWeights, detailScreen: screen ? { screen, database: databasePath } : null });
+      knownListings, watermarks, readPlans, earlyStop: incremental?.earlyStop ?? null, laneWeights, detailScreen: screen ? { screen, database: databasePath } : null });
     const collectMs = Math.round(performance.now() - collectStarted);
     if (heartbeatError) throw heartbeatError;
     assertScanOwner(db, runId, owner);

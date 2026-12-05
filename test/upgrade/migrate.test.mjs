@@ -53,7 +53,7 @@ test('dry-run inspects an existing database without changing its journal mode', 
 
 test('migration apply is idempotent', async () => withHome(async (home) => {
   await setup(home, { timezone: 'UTC', email: { mode: 'skip' } });
-  assert.deepEqual((await migrateHome(home)).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.deepEqual((await migrateHome(home)).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
   assert.deepEqual((await migrateHome(home)).applied, []);
 }));
 
@@ -67,7 +67,7 @@ test('migration upgrades and preserves a schema-1 database in place', async () =
   const report = await migrateHome(home);
 
   assert.equal(report.database, database);
-  assert.deepEqual(report.applied, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(report.applied, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
   const reopened = openDatabase(database);
   assert.equal(reopened.prepare("SELECT company FROM applications WHERE id = 'legacy'").get().company, 'Legacy Co');
   assert.ok(reopened.prepare('PRAGMA table_info(email_accounts)').all().some((column) => column.name === 'config_json'));

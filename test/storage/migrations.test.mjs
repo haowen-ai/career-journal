@@ -9,9 +9,9 @@ test('dry run plans schema versions 1 through 8 without writing', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'career-journal-db-'));
   try {
     const db = openDatabase(path.join(home, 'career-journal.db'));
-    assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    assert.deepEqual(migrate(db, { dryRun: true }).pending, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     assert.throws(() => db.prepare('SELECT * FROM applications').all(), /no such table/);
-    assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    assert.deepEqual(migrate(db).applied, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name);
     for (const name of ['applications', 'application_events', 'artifacts', 'email_accounts', 'automations', 'decision_traces', 'application_tasks', 'schema_migrations']) assert.ok(tables.includes(name), name);
     const accountColumns = new Set(db.prepare('PRAGMA table_info(email_accounts)').all().map((column) => column.name));
@@ -62,8 +62,8 @@ test('migration 3 creates application_tasks with constraints, defaults, index, a
 test('an already-migrated version 2 database upgrades through version 10 in place', async () => withDatabase(async (db) => {
   assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 2) }).applied, [1, 2]);
   insertApplication(db, 'kept');
-  assert.deepEqual(migrate(db, { dryRun: true }).pending, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-  assert.deepEqual(migrate(db).applied, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(migrate(db, { dryRun: true }).pending, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual(migrate(db).applied, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
   assert.equal(db.prepare("SELECT company FROM applications WHERE id = 'kept'").get().company, 'Acme');
   assert.equal(db.prepare('SELECT COUNT(*) count FROM application_tasks').get().count, 0);
   assert.deepEqual(db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row })), [
@@ -82,6 +82,7 @@ test('an already-migrated version 2 database upgrades through version 10 in plac
     { version: 13, name: 'sighting-observation-index' },
     { version: 14, name: 'learning-loop' },
     { version: 15, name: 'seen-size-drop' },
+    { version: 16, name: 'watermark-read-plan' },
   ]);
   assert.deepEqual(migrate(db).applied, []);
 }));
@@ -150,8 +151,19 @@ test('migration 14 creates the answer log and proposals, and backfills user revi
 
 test('migration 15 adds the size-drop mark to seen ids', async () => withDatabase(async (db) => {
   assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 14) }).applied.at(-1), 14);
-  assert.deepEqual(migrate(db).applied, [15]);
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 15) }).applied, [15]);
   assert.ok(db.prepare('PRAGMA table_info(seen_ids)').all().some((column) => column.name === 'size_drop'));
   assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='seen_ids_size_drop_idx'").get());
+  assert.deepEqual(migrate(db, { migrations: schemaMigrations.slice(0, 15) }).applied, []);
+}));
+
+test('migration 16 adds the read plan and the last full read to list watermarks; existing rows start without them', async () => withDatabase(async (db) => {
+  migrate(db, { migrations: schemaMigrations.slice(0, 15) });
+  db.prepare("INSERT INTO list_watermarks (source,partition,completed_at,run_id) VALUES ('careerops','workday:Acme','2026-12-03T00:00:00.000Z','scan-1')").run();
+  assert.deepEqual(migrate(db).applied, [16]);
+  const columns = new Set(db.prepare('PRAGMA table_info(list_watermarks)').all().map((column) => column.name));
+  assert.ok(columns.has('read_plan') && columns.has('full_read_at'));
+  assert.deepEqual({ ...db.prepare('SELECT completed_at,read_plan,full_read_at FROM list_watermarks').get() },
+    { completed_at: '2026-12-03T00:00:00.000Z', read_plan: null, full_read_at: null });
   assert.deepEqual(migrate(db).applied, []);
 }));

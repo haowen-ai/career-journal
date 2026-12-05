@@ -99,7 +99,14 @@ export function incrementalSettings(config = {}) {
   const marginHours = early.marginHours ?? DEFAULT_INCREMENTAL.earlyStop.marginHours;
   if (!Array.isArray(providers) || !providers.every((id) => typeof id === 'string')) throw new Error('config scan.incremental.earlyStop.providers must be a list of provider ids');
   if (!(Number.isFinite(marginHours) && marginHours >= 0)) throw new Error('config scan.incremental.earlyStop.marginHours must be a number of hours >= 0');
-  return { enabled: settings.enabled !== false, earlyStop: { providers: [...providers], marginHours } };
+  const fullReadAfterDays = early.fullReadAfterDays ?? DEFAULT_INCREMENTAL.earlyStop.fullReadAfterDays;
+  if (!fullReadAfterDays || typeof fullReadAfterDays !== 'object' || Array.isArray(fullReadAfterDays)
+    || !Object.values(fullReadAfterDays).every((days) => Number.isFinite(days) && days > 0)) {
+    throw new Error('config scan.incremental.earlyStop.fullReadAfterDays must map provider ids to a number of days > 0');
+  }
+  const confirmPages = early.confirmPages ?? DEFAULT_INCREMENTAL.earlyStop.confirmPages;
+  if (!(Number.isInteger(confirmPages) && confirmPages >= 1)) throw new Error('config scan.incremental.earlyStop.confirmPages must be an integer >= 1');
+  return { enabled: settings.enabled !== false, earlyStop: { providers: [...providers], marginHours, fullReadAfterDays: { ...fullReadAfterDays }, confirmPages } };
 }
 
 export function baselinedLists(db) {
@@ -165,20 +172,37 @@ export function watermarksOf(db, source, baselines, { rulesHash } = {}) {
   return rows.length ? Object.fromEntries(rows.map((row) => [row.partition, row.completed_at])) : null;
 }
 
+// The read plan stored with each watermark (migration 016): { partition: { streams: [..] | null, fullReadAt: ISO | null } }
+// for the partitions in `watermarks` (watermarksOf), or null when there are none.
+export function readPlansOf(db, source, watermarks) {
+  const partitions = Object.keys(watermarks ?? {});
+  if (!partitions.length) return null;
+  const read = db.prepare('SELECT read_plan,full_read_at FROM list_watermarks WHERE source=? AND partition=?');
+  const parse = (text) => { try { const value = JSON.parse(text); return Array.isArray(value) ? value.map(String) : null; } catch { return null; } };
+  return Object.fromEntries(partitions.map((partition) => {
+    const row = read.get(source, partition);
+    return [partition, { streams: row?.read_plan == null ? null : parse(row.read_plan), fullReadAt: row?.full_read_at ?? null }];
+  }));
+}
+
 const WATERMARK_COLLECTIONS = new Set(['complete', 'early_stopped']);
 // Inside the scan's final transaction, after every batch of the run was committed with its seen ids: a list whose
 // provider reported complete or early_stopped for every search stream (and that is neither failed nor truncated)
-// moves its watermark to the run's start. page_failed, ceiling, an error or a missing status keep the old one.
+// moves its watermark to the run's start, with the read's plan. page_failed, ceiling, an error or a missing status keep the old one.
 export function advanceWatermarks(db, { runId, startedAt, sources, ingested }) {
-  const write = db.prepare(`INSERT INTO list_watermarks (source,partition,completed_at,run_id) VALUES (?,?,?,?)
-    ON CONFLICT(source,partition) DO UPDATE SET completed_at=excluded.completed_at,run_id=excluded.run_id`);
+  // The read's plan (item.readPlan, the provider's query streams) replaces the stored one; a read that reports none
+  // clears it. Only a complete read moves full_read_at.
+  const write = db.prepare(`INSERT INTO list_watermarks (source,partition,completed_at,run_id,read_plan,full_read_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(source,partition) DO UPDATE SET completed_at=excluded.completed_at,run_id=excluded.run_id,read_plan=excluded.read_plan,
+    full_read_at=COALESCE(excluded.full_read_at,list_watermarks.full_read_at)`);
   let advanced = 0;
   const quarantined = listsWithOpenQuarantine(db);
   for (const item of sources) {
     if (quarantined.has(keyOf(item.source, item.partition))) continue;
     if (!WATERMARK_COLLECTIONS.has(item.collection) || item.truncated || item.capDetected || !['ok', 'empty'].includes(item.status)) continue;
     if (!ingested.has(keyOf(item.source, item.partition)) && Number(item.rawCount ?? item.count ?? 0) > 0) continue;
-    write.run(item.source, item.partition, startedAt, runId);
+    const plan = Array.isArray(item.readPlan) ? JSON.stringify(item.readPlan.map(String)) : null;
+    write.run(item.source, item.partition, startedAt, runId, plan, item.collection === 'complete' ? startedAt : null);
     advanced += 1;
   }
   return advanced;

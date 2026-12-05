@@ -244,3 +244,31 @@ test('an Apple list: complete sets the watermark, unverified keeps it, early_sto
   await coScan(db, 'scan-3', at(2), [{ partition: APPLE, records: [coRow(APPLE, 3)], collection: 'early_stopped' }]);
   assert.deepEqual(watermarks(db), { [APPLE]: at(2) });
 });
+
+// ---- Field finding 2026-12-04 (Workday shadow test): the plan of the read that moved a watermark and the time of the
+// list's last full read are stored with it, and handed to the next scan's collector. ----
+const planRows = (db) => Object.fromEntries(db.prepare('SELECT partition,read_plan,full_read_at FROM list_watermarks').all()
+  .map((row) => [row.partition, [row.read_plan == null ? null : JSON.parse(row.read_plan), row.full_read_at]]));
+const WD = 'workday:Acme';
+const wdScan = (db, runId, now, { collection, readPlan, seenArgs }) => runScan({ db, profile: CO_PROFILE, runId, now, policy: SCREENING_POLICY, incremental: ON,
+  collect: async (_profile, args) => {
+    seenArgs?.push(args);
+    return { careerOpsPartitions: [WD],
+      sources: [{ source: 'careerops', partition: WD, status: 'ok', count: 1, rawCount: 1, truncated: false, collection,
+        collectionMode: collection === 'early_stopped' ? 'early_stopped' : 'full', ...(readPlan ? { readPlan } : {}) }],
+      batches: [{ source: 'careerops', partition: WD, records: [coRow(WD, 1)], rawCount: 1 }] };
+  } });
+
+test('a complete read stores its plan and its time as the last full read; an early stop keeps the full-read time', async () => {
+  const db = freshDb();
+  const seenArgs = [];
+  await wdScan(db, 'scan-1', T0, { collection: 'complete', readPlan: ['["",[]]'], seenArgs });
+  assert.deepEqual(planRows(db), { [WD]: [['["",[]]'], T0] });
+  await wdScan(db, 'scan-2', at(1), { collection: 'early_stopped', readPlan: ['["",[]]'], seenArgs });
+  assert.deepEqual(planRows(db), { [WD]: [['["",[]]'], T0] }, 'an early stop is not a full read');
+  assert.deepEqual(seenArgs[1].readPlans, { [WD]: { streams: ['["",[]]'], fullReadAt: T0 } });
+  await wdScan(db, 'scan-3', at(2), { collection: 'complete', readPlan: ['["intern",[]]'] });
+  assert.deepEqual(planRows(db), { [WD]: [['["intern",[]]'], at(2)] }, 'a new plan replaces the old one');
+  await wdScan(db, 'scan-4', at(3), { collection: 'complete' });
+  assert.deepEqual(planRows(db), { [WD]: [null, at(3)] }, 'a read that reports no plan clears it');
+});

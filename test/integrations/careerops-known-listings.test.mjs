@@ -56,7 +56,8 @@ test('only a configured provider with known listings and a watermark gets an ear
 
 test('by default Apple may stop early too (plan v5): its whole-board list gets a bound', () => {
   const { earlyStop } = incrementalSettings({});
-  assert.deepEqual(earlyStop, { providers: ['oraclecloud', 'taleo', 'apple', 'workday'], marginHours: 72 });
+  assert.deepEqual(earlyStop.providers, ['oraclecloud', 'taleo', 'apple', 'workday']);
+  assert.equal(earlyStop.marginHours, 72);
   const wm = Date.parse('2026-11-15T03:00:00.000Z');
   const input = { known: new Map([['apple:Apple', new Set(['200694950-0157'])]]), watermarks: new Map([['apple:Apple', wm]]), earlyStop };
   assert.equal(earlyStopBound('apple', 'apple:Apple', input), wm - 72 * 3_600_000);
@@ -116,7 +117,9 @@ for (const status of ['ceiling', 'page_failed', 'unverified']) {
 test('by default Workday may stop early too: a baselined Workday list gets a bound', () => {
   const { earlyStop } = incrementalSettings({});
   const wm = Date.parse('2026-12-03T13:00:00.000Z');
-  const input = { known: new Map([['workday:Acme', new Set(['R1'])]]), watermarks: new Map([['workday:Acme', wm]]), earlyStop };
-  assert.equal(earlyStopBound('workday', 'workday:Acme', input), wm - 72 * 3_600_000);
-  assert.equal(earlyStopBound('workday', 'workday:Acme', { ...input, earlyStop: incrementalSettings({ scan: { incremental: { earlyStop: { providers: ['oraclecloud'] } } } }).earlyStop }), null, 'config can turn it off');
+  // A Workday bound also needs a full read on record within fullReadAfterDays (careerops-early-stop-plan.test.mjs).
+  const input = { known: new Map([['workday:Acme', new Set(['R1'])]]), watermarks: new Map([['workday:Acme', wm]]), earlyStop,
+    readPlans: new Map([['workday:Acme', { streams: ['["",[]]'], fullReadAt: wm }]]) };
+  assert.equal(earlyStopBound('workday', 'workday:Acme', input, wm + 3_600_000), wm - 72 * 3_600_000);
+  assert.equal(earlyStopBound('workday', 'workday:Acme', { ...input, earlyStop: incrementalSettings({ scan: { incremental: { earlyStop: { providers: ['oraclecloud'] } } } }).earlyStop }, wm + 3_600_000), null, 'config can turn it off');
 });

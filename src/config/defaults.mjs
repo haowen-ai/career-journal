@@ -5,7 +5,12 @@ export const CONFIG_SCHEMA_VERSION = 1;
 // recorded once a scan has baselined it. earlyStop: the career-ops providers that may stop paging a date-ordered list
 // at a fully known page older than the list's watermark minus marginHours (apple: the verified US whole board only, plan v5;
 // workday: a whole-board or facet query, newest first; its keyword queries are sorted by relevance and never stop).
-export const DEFAULT_INCREMENTAL = Object.freeze({ enabled: true, earlyStop: Object.freeze({ providers: Object.freeze(['oraclecloud', 'taleo', 'apple', 'workday']), marginHours: 72 }) });
+// earlyStop.fullReadAfterDays: per provider, the most days since a list's last full read before early stop is off and the
+// list is read in full again (a posting can appear in a list with a date older than the last read; Workday shadow test
+// 2026-12-04). A provider not listed has no limit. earlyStop.confirmPages: pages in a row, each all known and older than
+// the bound, before a Workday walk stops.
+export const DEFAULT_INCREMENTAL = Object.freeze({ enabled: true, earlyStop: Object.freeze({ providers: Object.freeze(['oraclecloud', 'taleo', 'apple', 'workday']), marginHours: 72,
+  fullReadAfterDays: Object.freeze({ workday: 7 }), confirmPages: 2 }) });
 
 // The learning loop (plan loop-1203), config.json `learning`. proposalThreshold: distinct postings with the same skip
 // reason before a rule is proposed; reproposeAfterNew: newer matching answers needed after a rejection; includeHistory:
@@ -34,7 +39,8 @@ export function defaultConfig(now = new Date().toISOString(), timezone = Intl.Da
     },
     careerOps: { root: null, pinnedVersion: CAREER_OPS_PINNED_VERSION, entrypoint: 'career-journal-adapter.mjs' },
     // Incremental nightly (plan 2026-11-14 v2): a list skips listings it already recorded once a scan has baselined it.
-    scan: { incremental: { enabled: DEFAULT_INCREMENTAL.enabled, earlyStop: { providers: [...DEFAULT_INCREMENTAL.earlyStop.providers], marginHours: DEFAULT_INCREMENTAL.earlyStop.marginHours } } },
+    scan: { incremental: { enabled: DEFAULT_INCREMENTAL.enabled, earlyStop: { providers: [...DEFAULT_INCREMENTAL.earlyStop.providers], marginHours: DEFAULT_INCREMENTAL.earlyStop.marginHours,
+      fullReadAfterDays: { ...DEFAULT_INCREMENTAL.earlyStop.fullReadAfterDays }, confirmPages: DEFAULT_INCREMENTAL.earlyStop.confirmPages } } },
     materials: { ruleFiles: [] },
     automation: { setupState: 'not-configured' },
     learning: { ...DEFAULT_LEARNING, evidence: { ...DEFAULT_LEARNING.evidence } },
