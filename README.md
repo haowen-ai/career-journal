@@ -38,7 +38,7 @@ The Agent handles cloning, setup, mailbox configuration, local time-zone detecti
 ## What it does
 
 - Tracks each application, status change, deadline, interview, and next action
-- Scans official job boards by your own criteria, verifies each posting, and queues roles by fit; on Workday sites it asks for US postings only (keeping ones with no location), so a nightly scan of hundreds of companies takes about an hour and a half
+- Scans official job boards by your own criteria, verifies each posting, and queues roles by fit; on Workday sites it asks for US postings only (keeping ones with no location), and after the first full read it stops paging at postings it has already seen
 - Rates every role and every submitted application high, medium, or low fit against your profile, then shows which level actually leads to interviews; the fit filter defaults to All, so you can ignore it
 - Gives every role waiting on the dashboard an Apply / Skip choice: a role you do not skip still counts as one to apply to, Apply only puts it first in the next batch, and Undo takes either back
 - Learns from your answers, including why you skipped a role: repeated ones become suggested facts, company exclusions, or screening rules, and nothing changes until you accept one

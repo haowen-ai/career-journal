@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.1] - 2026-12-04
+
+### Changed
+
+- Workday lists now stop paging early like Oracle Cloud, Taleo and Apple: once a list has been read in full, later scans read newest first and stop at a page of known postings older than the last scan minus 72 hours. Keyword searches, which come back sorted by relevance, are still read in full. The first night after updating reads every list in full; the saving starts the night after. Set `scan.incremental.earlyStop.providers` to leave `workday` out to turn it off.
+
 ## [3.0.0] - 2026-12-04
 
 Breaking release: the pre-1.0 `jobops` compatibility layer is gone and several repository paths moved. Commands, data and nightly behaviour of a 2.x `.career-journal/` workspace are otherwise unchanged. It also adds the learning loop and the dashboard's Apply / Skip review.
