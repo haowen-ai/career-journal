@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.6] - 2026-12-05
+
+### Changed
+
+- Fewer Workday requests per night. (1) The nightly walk remembers each list's US filter and whether it has postings with no location (marks in the stored read plan), so it no longer re-reads the unfiltered first page and the country count every night; a remembered filter that stops answering is looked up again in the same run. (2) A list is marked as having a second dated block after its undated "30+ days" rows only when a walk could actually stop before those rows (the first undated row is past the pages a walk needs to stop); 3.0.5 marked 92 lists and sent them to a full read every other night, now 5 are marked. (3) A full read keeps that mark unless it re-checked the list's order. (4) A Workday request refused by a redirect (an outage page) says where it was sent and is not retried. Measured live on 652 Workday lists under heavy rate limiting (23% of requests answered 429): 42 minutes and 2,150 requests net of retries, against 3,484 for 3.0.5; 649 lists stopped early and 10 were read in full. CareerOps is pinned to `1.40.0-cj.7`. No database migration.
+
 ## [3.0.5] - 2026-12-05
 
 ### Changed
