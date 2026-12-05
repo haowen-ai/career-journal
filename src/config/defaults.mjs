@@ -10,12 +10,14 @@ export const CONFIG_SCHEMA_VERSION = 1;
 // 2026-12-04). A provider not listed has no limit. earlyStop.confirmPages: pages in a row, each all known and older than
 // the bound, before a Workday walk stops. earlyStop.nightlyWalk (plan 2026-12-04): on nights when a list's full read is
 // not due, a listed provider reads only its newest-first stream down to confirmPages pages dated before the list's
-// watermark minus marginHours (Workday day labels: 24 h granularity plus 12 h for day boundaries); the student facet
+// watermark minus marginHours (Workday day labels: a posting labelled N days ago was posted less than 24 h after
+// listedAt - N days, so 24 h is enough; replays 2026-12-04 with 1 confirm page missed 0 postings dated after the last read); the student facet
 // and keyword queries run only on full-read nights. spreadFullReads: each list's weekly full read falls on one night
-// chosen by a hash of the list, so no night reads every list in full.
+// chosen by a hash of the list, so no night reads every list in full. maxPostings: a list at or over this size keeps its
+// full plan (its nightly new postings cost more pages to walk than its student facet and terms).
 export const DEFAULT_INCREMENTAL = Object.freeze({ enabled: true, earlyStop: Object.freeze({ providers: Object.freeze(['oraclecloud', 'taleo', 'apple', 'workday']), marginHours: 72,
   fullReadAfterDays: Object.freeze({ workday: 7 }), confirmPages: 2,
-  nightlyWalk: Object.freeze({ providers: Object.freeze(['workday']), marginHours: 36, confirmPages: 2, spreadFullReads: true }) }) });
+  nightlyWalk: Object.freeze({ providers: Object.freeze(['workday']), marginHours: 24, confirmPages: 1, maxPostings: 2000, spreadFullReads: true }) }) });
 
 // The learning loop (plan loop-1203), config.json `learning`. proposalThreshold: distinct postings with the same skip
 // reason before a rule is proposed; reproposeAfterNew: newer matching answers needed after a rejection; includeHistory:

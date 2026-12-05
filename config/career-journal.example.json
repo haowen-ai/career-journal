@@ -43,7 +43,7 @@
         "marginHours": 72,
         "fullReadAfterDays": { "workday": 7 },
         "confirmPages": 2,
-        "nightlyWalk": { "providers": ["workday"], "marginHours": 36, "confirmPages": 2, "spreadFullReads": true }
+        "nightlyWalk": { "providers": ["workday"], "marginHours": 24, "confirmPages": 1, "maxPostings": 2000, "spreadFullReads": true }
       }
     }
   },

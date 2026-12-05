@@ -60,7 +60,8 @@ export function readIncrementalInput(file) {
     ...(Number.isInteger(early.confirmPages) ? { confirmPages: early.confirmPages } : {}),
     ...(early.nightlyWalk && Array.isArray(early.nightlyWalk.providers) && Number.isFinite(early.nightlyWalk.marginHours)
       ? { nightlyWalk: { providers: early.nightlyWalk.providers.map(String), marginHours: early.nightlyWalk.marginHours,
-        confirmPages: Number.isInteger(early.nightlyWalk.confirmPages) ? early.nightlyWalk.confirmPages : 2, spreadFullReads: early.nightlyWalk.spreadFullReads !== false } } : {}) } : null;
+        confirmPages: Number.isInteger(early.nightlyWalk.confirmPages) ? early.nightlyWalk.confirmPages : 2,
+        ...(Number.isInteger(early.nightlyWalk.maxPostings) ? { maxPostings: early.nightlyWalk.maxPostings } : {}), spreadFullReads: early.nightlyWalk.spreadFullReads !== false } } : {}) } : null;
   const laneWeights = new Map(Object.entries(parsed.elapsed ?? {}).filter(([, ms]) => Number.isFinite(ms) && ms >= 0));
   return { known, watermarks, readPlans, earlyStop, laneWeights, detailScreen: parsed.detailScreen ?? null };
 }
@@ -117,7 +118,7 @@ export function nightlyWalkFor(providerId, partition, { watermarks, earlyStop, r
   if (fullReadDueFor(providerId, partition, earlyStop, readPlans, nowMs)) return null;
   // A list whose last read saw a dated block after its undated rows: a walk could stop before the second block.
   if (readPlans.get(partition)?.streams?.includes(TWO_BLOCK_MARK)) return null;
-  return { beforeMs: watermark - walk.marginHours * 3_600_000, confirmPages: walk.confirmPages };
+  return { beforeMs: watermark - walk.marginHours * 3_600_000, confirmPages: walk.confirmPages, ...(Number.isInteger(walk.maxPostings) ? { maxPostings: walk.maxPostings } : {}) };
 }
 
 // Rewrites portals.yml text: drops the top-level title_filter and location_filter blocks and

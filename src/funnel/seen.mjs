@@ -109,10 +109,10 @@ export function incrementalSettings(config = {}) {
   const walk = { ...DEFAULT_INCREMENTAL.earlyStop.nightlyWalk, ...(early.nightlyWalk ?? {}) };
   if (!Array.isArray(walk.providers) || !walk.providers.every((id) => typeof id === 'string')
     || !(Number.isFinite(walk.marginHours) && walk.marginHours >= 0) || !(Number.isInteger(walk.confirmPages) && walk.confirmPages >= 1)
-    || typeof walk.spreadFullReads !== 'boolean') {
-    throw new Error('config scan.incremental.earlyStop.nightlyWalk must be { providers: [ids], marginHours >= 0, confirmPages >= 1, spreadFullReads: true|false }');
+    || !(Number.isInteger(walk.maxPostings) && walk.maxPostings >= 1) || typeof walk.spreadFullReads !== 'boolean') {
+    throw new Error('config scan.incremental.earlyStop.nightlyWalk must be { providers: [ids], marginHours >= 0, confirmPages >= 1, maxPostings >= 1, spreadFullReads: true|false }');
   }
-  const nightlyWalk = { providers: [...walk.providers], marginHours: walk.marginHours, confirmPages: walk.confirmPages, spreadFullReads: walk.spreadFullReads };
+  const nightlyWalk = { providers: [...walk.providers], marginHours: walk.marginHours, confirmPages: walk.confirmPages, maxPostings: walk.maxPostings, spreadFullReads: walk.spreadFullReads };
   return { enabled: settings.enabled !== false, earlyStop: { providers: [...providers], marginHours, fullReadAfterDays: { ...fullReadAfterDays }, confirmPages, nightlyWalk } };
 }
 
