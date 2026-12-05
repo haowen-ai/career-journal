@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci
       - name: Verify release
         run: |
           test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
@@ -29,6 +30,9 @@ jobs:
         run: |
           notes_file="docs/releases/notes/${GITHUB_REF_NAME#v}.md"
           test -f "$notes_file"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME already exists"; exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "CAREER JOURNAL $GITHUB_REF_NAME" \
