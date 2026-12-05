@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.4] - 2026-12-04
+
+### Changed
+
+- The nightly Workday scan no longer pages through every list. Between weekly full reads it reads each list newest-first and stops after one page whose postings are all dated more than 24 hours before the last read; undated rows never count as old, and every row read is still filtered as before. Each list gets its full read on its own night of the week, so about one seventh of the lists are read in full each night. Lists of 2,000 or more postings, lists whose order shows a second dated block, lists not read in full within 7 days, and lists whose scan rules changed are still read in full. Replaying saved runs found no posting dated after the last read that this would miss, and the expected nightly cost drops from about 8,700 to about 4,500 requests (roughly 78 to about 43 minutes). CareerOps is pinned to `1.40.0-cj.4`. No database migration.
+
 ## [3.0.3] - 2026-12-04
 
 ### Fixed
