@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.3] - 2026-12-04
+
+### Fixed
+
+- Workday early stop no longer loses open postings. A test against two full reads found it stopping on a page of known rows while unseen rows sat further down. It now stops only when (1) the query is read the same way (search text and filters) as the last complete read that set its known postings, (2) two pages in a row hold only known, dated postings older than the last read, and (3) the list was read in full within the last 7 days (`scan.incremental.earlyStop.fullReadAfterDays`). Lists with pinned or out-of-order rows never stop early. CareerOps is pinned to `1.40.0-cj.3`; database migration 016 stores each list's read plan and last full read. The first scan after updating reads every Workday list in full.
+
 ## [3.0.2] - 2026-12-04
 
 ### Fixed
