@@ -32,7 +32,7 @@
   },
   "careerOps": {
     "root": null,
-    "pinnedVersion": "1.40.0-cj.3",
+    "pinnedVersion": "1.40.0-cj.4",
     "entrypoint": "career-journal-adapter.mjs"
   },
   "scan": {
@@ -42,7 +42,8 @@
         "providers": ["oraclecloud", "taleo"],
         "marginHours": 72,
         "fullReadAfterDays": { "workday": 7 },
-        "confirmPages": 2
+        "confirmPages": 2,
+        "nightlyWalk": { "providers": ["workday"], "marginHours": 36, "confirmPages": 2, "spreadFullReads": true }
       }
     }
   },

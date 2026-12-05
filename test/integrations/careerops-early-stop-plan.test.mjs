@@ -17,7 +17,8 @@ const job = (token) => ({ title: `Analyst ${token}`, url: `https://acme.wd5.mywo
 
 test('defaults: Workday lists are read in full when their last full read is over 7 days old; two pages confirm a stop', () => {
   const { earlyStop } = incrementalSettings({});
-  assert.deepEqual(earlyStop, { providers: ['oraclecloud', 'taleo', 'apple', 'workday'], marginHours: 72, fullReadAfterDays: { workday: 7 }, confirmPages: 2 });
+  assert.deepEqual(earlyStop, { providers: ['oraclecloud', 'taleo', 'apple', 'workday'], marginHours: 72, fullReadAfterDays: { workday: 7 }, confirmPages: 2,
+    nightlyWalk: { providers: ['workday'], marginHours: 36, confirmPages: 2, spreadFullReads: true } });
   const custom = incrementalSettings({ scan: { incremental: { earlyStop: { fullReadAfterDays: { workday: 3, taleo: 14 }, confirmPages: 3 } } } }).earlyStop;
   assert.deepEqual([custom.fullReadAfterDays, custom.confirmPages], [{ workday: 3, taleo: 14 }, 3]);
   assert.throws(() => incrementalSettings({ scan: { incremental: { earlyStop: { fullReadAfterDays: { workday: 0 } } } } }), /fullReadAfterDays/);

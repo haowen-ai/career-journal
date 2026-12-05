@@ -1,0 +1,83 @@
+// Nightly incremental Workday read (plan 2026-12-04): a list whose last clean read was under the same rules and whose
+// weekly full read is not due gets ctx.workdayIncremental (career-ops 1.40.0-cj.4): the provider walks only the
+// newest-first stream down to two pages dated before the bound. The weekly full read is spread across nights by a
+// hash of the list, so no night reads every list in full. Synthetic data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { collectCareerOpsRaw, earlyStopBound, fullReadDue, nightlyWalkFor, readIncrementalInput } from '../../src/integrations/careerops-scan-bridge.mjs';
+import { incrementalSettings } from '../../src/funnel/seen.mjs';
+
+const DAY = 86_400_000;
+const WHOLE = JSON.stringify(['', []]);
+const NOW = Date.parse('2026-12-05T03:00:00.000Z');
+const { earlyStop } = incrementalSettings({});
+// A list that is not due on NOW's slot, found by search so the test does not depend on the hash values.
+const notDueToday = (() => {
+  for (let i = 0; ; i++) if (!fullReadDue(`workday:Board ${i}`, NOW - 2 * DAY, 7, NOW)) return `workday:Board ${i}`;
+})();
+const input = (partition, { watermark = NOW - DAY, fullReadAt = NOW - 2 * DAY, known = ['R1'] } = {}) => ({
+  known: new Map([[partition, new Set(known)]]), watermarks: watermark == null ? new Map() : new Map([[partition, watermark]]), earlyStop,
+  readPlans: new Map([[partition, { streams: [WHOLE], fullReadAt }]]) });
+
+test('defaults: the nightly walk is on for Workday, 36 h margin, two confirm pages, full reads spread', () => {
+  assert.deepEqual(earlyStop.nightlyWalk, { providers: ['workday'], marginHours: 36, confirmPages: 2, spreadFullReads: true });
+  const custom = incrementalSettings({ scan: { incremental: { earlyStop: { nightlyWalk: { providers: [], marginHours: 48 } } } } }).earlyStop.nightlyWalk;
+  assert.deepEqual(custom, { providers: [], marginHours: 48, confirmPages: 2, spreadFullReads: true });
+  assert.throws(() => incrementalSettings({ scan: { incremental: { earlyStop: { nightlyWalk: { marginHours: -1 } } } } }), /nightlyWalk/);
+  assert.throws(() => incrementalSettings({ scan: { incremental: { earlyStop: { nightlyWalk: { confirmPages: 0 } } } } }), /nightlyWalk/);
+});
+
+test('a list with a recent clean read and a full read not due gets the walk, bound = watermark - marginHours', () => {
+  assert.deepEqual(nightlyWalkFor('workday', notDueToday, input(notDueToday), NOW), { beforeMs: NOW - DAY - 36 * 3_600_000, confirmPages: 2 });
+  assert.equal(nightlyWalkFor('oraclecloud', notDueToday, input(notDueToday), NOW), null, 'only listed providers');
+  assert.deepEqual(nightlyWalkFor('workday', notDueToday, input(notDueToday, { known: [] }), NOW)?.confirmPages, 2, 'known ids are not needed');
+});
+
+test('a rules change (no watermark under the current rules hash) forces a full read', () => {
+  assert.equal(nightlyWalkFor('workday', notDueToday, input(notDueToday, { watermark: null }), NOW), null);
+});
+
+test('no full read on record, or one older than fullReadAfterDays, forces a full read', () => {
+  assert.equal(nightlyWalkFor('workday', notDueToday, input(notDueToday, { fullReadAt: null }), NOW), null);
+  assert.equal(nightlyWalkFor('workday', notDueToday, input(notDueToday, { fullReadAt: NOW - 8 * DAY }), NOW), null);
+  assert.equal(earlyStopBound('workday', notDueToday, input(notDueToday, { fullReadAt: NOW - 8 * DAY }), NOW), null);
+});
+
+test('weekly full reads are spread: each list is due on exactly one night in 7, about 1/7 of 652 lists per night', () => {
+  const lists = Array.from({ length: 652 }, (_, i) => `workday:Board ${i}`);
+  const perNight = [];
+  for (let d = 0; d < 7; d++) perNight.push(lists.filter((p) => fullReadDue(p, NOW + d * DAY - 2 * DAY, 7, NOW + d * DAY)).length);
+  assert.equal(perNight.reduce((a, b) => a + b, 0), 652, 'each list exactly once in 7 nights');
+  for (const n of perNight) assert.ok(n > 652 / 7 * 0.6 && n < 652 / 7 * 1.4, `night load ${n}`);
+  // On its night a list gets neither the walk nor the old early stop: it is read in full, which moves fullReadAt.
+  const due = lists.find((p) => fullReadDue(p, NOW - 2 * DAY, 7, NOW));
+  assert.equal(nightlyWalkFor('workday', due, input(due), NOW), null);
+  assert.equal(earlyStopBound('workday', due, input(due), NOW), null);
+  // A list fully read within the last half day is not read again on its slot.
+  assert.equal(fullReadDue(due, NOW - 3_600_000, 7, NOW), false);
+  // Spread off: due only by age.
+  assert.equal(fullReadDue(due, NOW - 2 * DAY, 7, NOW, { spread: false }), false);
+});
+
+test('the input file carries nightlyWalk and the bridge hands the provider ctx.workdayIncremental', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cj-walk-'));
+  try {
+    const file = path.join(dir, 'inc.json');
+    await writeFile(file, JSON.stringify({ known: { [notDueToday]: ['R1'] }, watermarks: { [notDueToday]: new Date(NOW - DAY).toISOString() },
+      readPlans: { [notDueToday]: { streams: [WHOLE], fullReadAt: new Date(NOW - 2 * DAY).toISOString() } }, earlyStop }));
+    const parsed = readIncrementalInput(file);
+    assert.deepEqual(parsed.earlyStop.nightlyWalk, earlyStop.nightlyWalk);
+    const seen = [];
+    const provider = { id: 'workday', fetch: async (_entry, ctx) => { seen.push(ctx.workdayIncremental ?? null); return []; } };
+    const name = notDueToday.slice('workday:'.length);
+    await collectCareerOpsRaw({ portals: { tracked_companies: [{ name }] }, providers: { workday: provider },
+      resolveProvider: async () => ({ provider, id: 'workday' }), makeHttpCtx: async () => ({}), sleep: async () => {},
+      knownListings: parsed.known, watermarks: parsed.watermarks, readPlans: parsed.readPlans, earlyStop: parsed.earlyStop, now: () => NOW });
+    assert.deepEqual(seen, [{ beforeMs: NOW - DAY - 36 * 3_600_000, confirmPages: 2 }]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

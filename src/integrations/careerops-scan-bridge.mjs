@@ -57,7 +57,10 @@ export function readIncrementalInput(file) {
   const early = parsed.earlyStop;
   const earlyStop = early && Array.isArray(early.providers) && Number.isFinite(early.marginHours) ? { providers: early.providers.map(String), marginHours: early.marginHours,
     ...(early.fullReadAfterDays && typeof early.fullReadAfterDays === 'object' ? { fullReadAfterDays: early.fullReadAfterDays } : {}),
-    ...(Number.isInteger(early.confirmPages) ? { confirmPages: early.confirmPages } : {}) } : null;
+    ...(Number.isInteger(early.confirmPages) ? { confirmPages: early.confirmPages } : {}),
+    ...(early.nightlyWalk && Array.isArray(early.nightlyWalk.providers) && Number.isFinite(early.nightlyWalk.marginHours)
+      ? { nightlyWalk: { providers: early.nightlyWalk.providers.map(String), marginHours: early.nightlyWalk.marginHours,
+        confirmPages: Number.isInteger(early.nightlyWalk.confirmPages) ? early.nightlyWalk.confirmPages : 2, spreadFullReads: early.nightlyWalk.spreadFullReads !== false } } : {}) } : null;
   const laneWeights = new Map(Object.entries(parsed.elapsed ?? {}).filter(([, ms]) => Number.isFinite(ms) && ms >= 0));
   return { known, watermarks, readPlans, earlyStop, laneWeights, detailScreen: parsed.detailScreen ?? null };
 }
@@ -74,12 +77,43 @@ export function earlyStopBound(providerId, partition, { known, watermarks, early
   const watermark = watermarks.get(partition);
   if (!Number.isFinite(watermark)) return null;
   if (PLAN_CHECKED_PROVIDERS.has(providerId) && !Array.isArray(readPlans.get(partition)?.streams)) return null;
-  const maxDays = earlyStop.fullReadAfterDays?.[providerId];
-  if (Number.isFinite(maxDays)) {
-    const fullReadAt = readPlans.get(partition)?.fullReadAt;
-    if (!Number.isFinite(fullReadAt) || nowMs - fullReadAt > maxDays * 86_400_000) return null;
-  }
+  if (fullReadDueFor(providerId, partition, earlyStop, readPlans, nowMs)) return null;
   return watermark - earlyStop.marginHours * 3_600_000;
+}
+
+const DAY_MS = 86_400_000;
+// The night (0 .. nights-1) of a list's weekly full read: a stable hash of the list name.
+function fullReadSlot(partition, nights) {
+  return Number.parseInt(createHash('sha256').update(String(partition)).digest('hex').slice(0, 8), 16) % nights;
+}
+// True when a list must be read in full tonight: no full read on record, the last one older than `maxDays`, or (with
+// `spread`) tonight is the list's own night of the cycle and its last full read is over half a day old. Spreading by
+// list keeps the weekly full reads at about 1/maxDays of the lists per night instead of all on one night.
+export function fullReadDue(partition, fullReadAt, maxDays, nowMs = Date.now(), { spread = true } = {}) {
+  if (!Number.isFinite(maxDays)) return false;
+  if (!Number.isFinite(fullReadAt) || nowMs - fullReadAt > maxDays * DAY_MS) return true;
+  if (!spread || nowMs - fullReadAt < DAY_MS / 2) return false;
+  const nights = Math.max(1, Math.ceil(maxDays));
+  return fullReadSlot(partition, nights) === Math.floor(nowMs / DAY_MS) % nights;
+}
+function fullReadDueFor(providerId, partition, earlyStop, readPlans, nowMs) {
+  const maxDays = earlyStop?.fullReadAfterDays?.[providerId];
+  if (!Number.isFinite(maxDays)) return false;
+  return fullReadDue(partition, readPlans.get(partition)?.fullReadAt ?? null, maxDays, nowMs, { spread: earlyStop.nightlyWalk?.spreadFullReads !== false });
+}
+
+// The nightly incremental read (plan 2026-12-04) for one list, or null when the list must be read with its full plan:
+// { beforeMs, confirmPages } for a listed provider whose list had a clean read under the current rules (a watermark;
+// a rules change drops it) and whose full read is not due. The provider then walks only its newest-first stream down
+// to `confirmPages` pages dated before `beforeMs`; no known ids or order are needed.
+export function nightlyWalkFor(providerId, partition, { watermarks, earlyStop, readPlans = new Map() }, nowMs = Date.now()) {
+  const walk = earlyStop?.nightlyWalk;
+  if (!walk || !walk.providers.includes(providerId)) return null;
+  const watermark = watermarks.get(partition);
+  if (!Number.isFinite(watermark)) return null;
+  if (!Number.isFinite(earlyStop.fullReadAfterDays?.[providerId])) return null;
+  if (fullReadDueFor(providerId, partition, earlyStop, readPlans, nowMs)) return null;
+  return { beforeMs: watermark - walk.marginHours * 3_600_000, confirmPages: walk.confirmPages };
 }
 
 // Rewrites portals.yml text: drops the top-level title_filter and location_filter blocks and
@@ -387,6 +421,8 @@ export async function collectCareerOpsRaw({ portals, providers, resolveProvider,
             if (Array.isArray(streams)) ctx.earlyStopStreams = streams;
             if (Number.isInteger(earlyStop?.confirmPages)) ctx.earlyStopConfirmPages = earlyStop.confirmPages;
           }
+          const walk = nightlyWalkFor(provider.id ?? resolved.id ?? null, partition, { watermarks, earlyStop, readPlans }, now());
+          if (walk) ctx.workdayIncremental = walk;
           if (detailWanted && provider.id === 'workday') ctx.titleWanted = (title, job) => !job || detailWanted({ ...job, company: job.company ?? entry.name, partition });
           jobs = await provider.fetch(request, ctx);
           break;

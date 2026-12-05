@@ -6,7 +6,7 @@ dependencies:
       - resume-generation
       - cover-letter-generation
     source: https://github.com/haowen-ai/career-ops
-    version: "1.40.0-cj.3"
+    version: "1.40.0-cj.4"
     license: MIT
     adapter_entrypoint: career-journal-adapter.mjs
   pdf:

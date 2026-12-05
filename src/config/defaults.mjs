@@ -8,9 +8,14 @@ export const CONFIG_SCHEMA_VERSION = 1;
 // earlyStop.fullReadAfterDays: per provider, the most days since a list's last full read before early stop is off and the
 // list is read in full again (a posting can appear in a list with a date older than the last read; Workday shadow test
 // 2026-12-04). A provider not listed has no limit. earlyStop.confirmPages: pages in a row, each all known and older than
-// the bound, before a Workday walk stops.
+// the bound, before a Workday walk stops. earlyStop.nightlyWalk (plan 2026-12-04): on nights when a list's full read is
+// not due, a listed provider reads only its newest-first stream down to confirmPages pages dated before the list's
+// watermark minus marginHours (Workday day labels: 24 h granularity plus 12 h for day boundaries); the student facet
+// and keyword queries run only on full-read nights. spreadFullReads: each list's weekly full read falls on one night
+// chosen by a hash of the list, so no night reads every list in full.
 export const DEFAULT_INCREMENTAL = Object.freeze({ enabled: true, earlyStop: Object.freeze({ providers: Object.freeze(['oraclecloud', 'taleo', 'apple', 'workday']), marginHours: 72,
-  fullReadAfterDays: Object.freeze({ workday: 7 }), confirmPages: 2 }) });
+  fullReadAfterDays: Object.freeze({ workday: 7 }), confirmPages: 2,
+  nightlyWalk: Object.freeze({ providers: Object.freeze(['workday']), marginHours: 36, confirmPages: 2, spreadFullReads: true }) }) });
 
 // The learning loop (plan loop-1203), config.json `learning`. proposalThreshold: distinct postings with the same skip
 // reason before a rule is proposed; reproposeAfterNew: newer matching answers needed after a rejection; includeHistory:
@@ -40,7 +45,8 @@ export function defaultConfig(now = new Date().toISOString(), timezone = Intl.Da
     careerOps: { root: null, pinnedVersion: CAREER_OPS_PINNED_VERSION, entrypoint: 'career-journal-adapter.mjs' },
     // Incremental nightly (plan 2026-11-14 v2): a list skips listings it already recorded once a scan has baselined it.
     scan: { incremental: { enabled: DEFAULT_INCREMENTAL.enabled, earlyStop: { providers: [...DEFAULT_INCREMENTAL.earlyStop.providers], marginHours: DEFAULT_INCREMENTAL.earlyStop.marginHours,
-      fullReadAfterDays: { ...DEFAULT_INCREMENTAL.earlyStop.fullReadAfterDays }, confirmPages: DEFAULT_INCREMENTAL.earlyStop.confirmPages } } },
+      fullReadAfterDays: { ...DEFAULT_INCREMENTAL.earlyStop.fullReadAfterDays }, confirmPages: DEFAULT_INCREMENTAL.earlyStop.confirmPages,
+      nightlyWalk: { ...DEFAULT_INCREMENTAL.earlyStop.nightlyWalk, providers: [...DEFAULT_INCREMENTAL.earlyStop.nightlyWalk.providers] } } } },
     materials: { ruleFiles: [] },
     automation: { setupState: 'not-configured' },
     learning: { ...DEFAULT_LEARNING, evidence: { ...DEFAULT_LEARNING.evidence } },
