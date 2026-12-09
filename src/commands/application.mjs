@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { openHomeDatabase } from '../runtime/home.mjs';
 import { applicationStatuses } from '../domain/status-machine.mjs';
-import { bindApplication, resolvePosting } from '../funnel/identity.mjs';
+import { bindApplication, handshakeDuplicate, isHandshakeUrl, resolvePosting } from '../funnel/identity.mjs';
+import { withdrawDuplicateLead } from '../review/duplicate.mjs';
+import { protectedLead } from '../review/ownership.mjs';
+import { gatePolicy } from './queue.mjs';
 
 const required = (value, name) => {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`);
@@ -80,6 +83,22 @@ function insertApplication(db, input, now) {
   return db.prepare('SELECT * FROM applications WHERE id = ?').get(id);
 }
 
+// `application add` (2026-12-09): a Handshake lead that is a role the user already submitted (handshakeDuplicate) is
+// withdrawn at import as already_submitted, review-owned like a rescreen withdrawal, so it never enters the apply queue.
+// A lead the user has spoken for is left alone. input.officialId / officialUrl: the employer's job id or posting link as
+// the Handshake page names it. The result carries duplicateOf { applicationId, match } when the lead was skipped.
+export function addApplication(db, input, { policy = {}, now = new Date().toISOString() } = {}) {
+  const record = createApplication(db, input, now);
+  if (record.status !== 'lead' || (record.skip_owner && record.skip_owner !== 'review') || !isHandshakeUrl(record.job_url)) return record;
+  const hit = handshakeDuplicate(db, { company: record.company, title: record.role, url: record.job_url },
+    { policy, officialId: input.officialId, officialUrl: input.officialUrl, exclude: [record.id] });
+  if (!hit || protectedLead(db, record, null)) return record;
+  const result = withdrawDuplicateLead(db, { applicationId: record.id, violation: { code: 'already_submitted', applicationIds: [hit.applicationId], detail: `handshake ${hit.match}` },
+    now, kind: 'application-add-dedup' });
+  if (result.action !== 'withdrawn') return record;
+  return { ...db.prepare('SELECT * FROM applications WHERE id = ?').get(record.id), duplicateOf: hit };
+}
+
 export function listApplications(db) {
   return db.prepare(`SELECT id, company, role, external_id externalId, job_url jobUrl, status, stage,
     applied_at appliedAt, created_at createdAt, updated_at updatedAt
@@ -90,10 +109,14 @@ export async function applicationCommand(parsed, io) {
   const context = await openHomeDatabase(parsed.options.home ?? process.cwd());
   try {
     if (parsed.subcommand === 'add') {
-      const record = createApplication(context.db, {
+      const input = {
         company: parsed.options.company, role: parsed.options.role, externalId: parsed.options['external-id'],
         jobUrl: parsed.options['job-url'], status: parsed.options.status, appliedAt: parsed.options['applied-at'],
-      });
+        officialId: parsed.options['official-id'], officialUrl: parsed.options['official-url'],
+      };
+      const record = isHandshakeUrl(input.jobUrl)
+        ? addApplication(context.db, input, { policy: await gatePolicy(parsed.options.home ?? process.cwd()) })
+        : createApplication(context.db, input);
       io.out(JSON.stringify(record));
       return 0;
     }

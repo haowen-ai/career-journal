@@ -1,4 +1,5 @@
 import { SUBMITTED_STATUSES } from '../funnel/contract.mjs';
+import { REVIEW_VIA, userReviewOf } from '../domain/role-review-state.mjs';
 
 // Bulk readers use the same ownership boundary without one lookup per review.
 // These fragments expect reviews r and postings p in the enclosing query.
@@ -61,4 +62,18 @@ export function applicationOwnership(db, app, provenance) {
   }
   if (last && (source.kind === 'manual' || source.kind === 'user' || source.kind === 'event-command')) return 'user';
   return 'legacy';
+}
+
+// A lead the user or an apply session has spoken for is never withdrawn by a rule (queue rescreen, the Handshake import
+// check). Rule selections already leave out skip_owner user/legacy; this covers what is only visible on the row's
+// history. The dashboard's review buttons count by their current state only (an approval protects until it is reset),
+// not by history. posting: the lead's postings row with its review code (review_code), or null.
+const USER_ACTOR_EVENT = `SELECT 1 FROM application_events WHERE application_id=? AND json_valid(source_json)
+  AND (json_extract(source_json,'$.actor') IN ('user','apply') OR json_extract(source_json,'$.kind')='user')
+  AND COALESCE(json_extract(source_json,'$.via'),'')<>'${REVIEW_VIA}' LIMIT 1`;
+export function protectedLead(db, app, posting) {
+  if (app.applied_at) return 'applied';
+  if (userReviewOf(db, app.id) === 'approved') return 'user_decision';
+  if (posting && userDecided(db, { posting_id: posting.id, application_id: app.id, code: posting.review_code })) return 'user_decision';
+  return db.prepare(USER_ACTOR_EVENT).get(app.id) ? 'user_event' : null;
 }

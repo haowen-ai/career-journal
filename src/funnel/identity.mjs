@@ -568,6 +568,34 @@ export function sameTitleSubmitted(db, record, { identityOptions = {}, duplicate
   return (index.byCompany.get(key) ?? []).filter((app) => app.submitted && !skip.has(app.id)
     && sameProgramTitle(record.title, app.role, { noise, companies: [record.company ?? '', app.company ?? ''] })).map((app) => app.id);
 }
+// Handshake (2026-12-09): a campus-board link (<school>.joinhandshake.com/jobs/<id>) carries Handshake's id, never the
+// employer's, so a Handshake lead never shares a key with the application the user submitted on the employer's site.
+// It is the same role as a submitted application of the same company (alias map applied) when
+//   - officialId / officialUrl (the employer's job id or posting link, read from the Handshake page) gives a confirmed
+//     key of a submitted application (submittedDuplicate): match 'official_id'; or
+//   - without an employer id, the normalised titles are equal (sameProgramTitle with duplicateCheck's noise words) and so is the term: the same
+//     season words and the same years, or neither title naming any: match 'same_title_term'.
+// Only Handshake links: elsewhere a same-title hit stays a hold or a flag (root cause 5 of plan 2026-11-10).
+// policy: the gate policy (companyAliases, duplicateCheck). Returns { applicationId, match } or null.
+export const isHandshakeUrl = (value) => /(^|\.)joinhandshake\.com$/i.test(parseUrl(String(value ?? ''))?.hostname ?? '');
+const SEASONS = new Map([['spring', 'spring'], ['summer', 'summer'], ['fall', 'fall'], ['autumn', 'fall'], ['winter', 'winter']]);
+const termOf = (title) => new Set([...titleTokens(title)].map((token) => SEASONS.get(token) ?? (/^(?:19|20)\d\d$/.test(token) ? token : null)).filter(Boolean));
+export function handshakeDuplicate(db, record, { policy = {}, officialId = null, officialUrl = null, exclude = [] } = {}) {
+  if (!isHandshakeUrl(record.url) || !record.company || !record.title) return null;
+  const identity = identityOptionsOf(policy);
+  const skip = new Set(exclude.filter(Boolean));
+  if (officialId || officialUrl) {
+    const hit = submittedDuplicate(db, { company: record.company, title: record.title, externalId: officialId ? String(officialId).trim() : null, url: officialUrl ?? null }, identity);
+    // A named employer id decides: no title fallback when it matches no submitted application.
+    return hit && !skip.has(hit.applicationId) ? { applicationId: hit.applicationId, match: 'official_id' } : null;
+  }
+  const key = companyKey(record.company, identity.companyAliases);
+  const noise = policy.duplicateCheck?.flagTitleNoiseWords ?? [];
+  const term = termOf(record.title);
+  const app = (suspectIndex(db, { companyAliases: identity.companyAliases }).byCompany.get(key) ?? []).find((item) => item.submitted && !skip.has(item.id)
+    && sameProgramTitle(record.title, item.role, { noise, companies: [record.company, item.company ?? ''] }) && sameSet(term, termOf(item.role)));
+  return app ? { applicationId: app.id, match: 'same_title_term' } : null;
+}
 export const SUSPECTED_FLAG = 'suspected_duplicate:';
 export const suspectedFlags = (list) => list.map((item) => `${SUSPECTED_FLAG}${item.applicationId}`);
 

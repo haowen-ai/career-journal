@@ -129,7 +129,7 @@ export { submittedApplications };
 // automated and fenced like a delivery: the review lease is claimed, checked and cleared inside one transaction.
 // violation: { code: 'already_submitted' | 'duplicate_submitted', applicationIds: [submitted id], detail? }.
 export const DEDUP_CODES = Object.freeze(['already_submitted', 'duplicate_submitted']);
-export function withdrawDuplicateLead(db, { applicationId, postingId = null, violation, now, owner = 'queue-rescreen-dedup' }) {
+export function withdrawDuplicateLead(db, { applicationId, postingId = null, violation, now, owner = 'queue-rescreen-dedup', kind = 'queue-rescreen-dedup' }) {
   if (!DEDUP_CODES.includes(violation?.code)) throw new Error(`Not a dedup verdict: ${violation?.code}`);
   const code = violation.code;
   const evidence = (violation.applicationIds ?? []).map((id) => ({ applicationId: id, match: violation.detail ?? null }));
@@ -155,7 +155,7 @@ export function withdrawDuplicateLead(db, { applicationId, postingId = null, vio
         .run(postingId, now, redact(JSON.stringify({ action: 'rescreen_dedup_withdrawn', applicationId, code, evidence })));
     }
     recordEvent(db, { id: randomUUID(), applicationId, type: 'review_withdrawn', observedAt: now, recordedAt: now, title: 'review_withdrawn', note: code,
-      source: { actor: 'review-worker', kind: 'queue-rescreen-dedup', code, ...(postingId ? { postingId } : {}), evidence, automatedProvenance: true }, statusAfter: 'withdrawn' }, { withinTransaction: true });
+      source: { actor: 'review-worker', kind, code, ...(postingId ? { postingId } : {}), evidence, automatedProvenance: true }, statusAfter: 'withdrawn' }, { withinTransaction: true });
     db.prepare("UPDATE applications SET skip_reason=?,skip_owner='review',updated_at=? WHERE id=?").run(code, now, applicationId);
     const back = db.prepare('SELECT status,skip_reason FROM applications WHERE id=?').get(applicationId);
     if (back.status !== 'withdrawn' || back.skip_reason !== code) throw new Error('Dedup withdrawal readback mismatch');

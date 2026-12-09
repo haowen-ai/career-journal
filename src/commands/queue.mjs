@@ -19,14 +19,14 @@ import { duplicateOfSubmitted, submittedApplications, withdrawDuplicateLead, hol
 import { loadUserOverrides, withOverrides } from '../review/overrides.mjs';
 import { deliver, restoredVerdict } from '../review/deliver.mjs';
 import { claimItem } from '../review/lease.mjs';
-import { userDecided } from '../review/ownership.mjs';
+import { protectedLead } from '../review/ownership.mjs';
 import { reopenVoidedWithdrawals } from '../review/backlog.mjs';
-import { submittedApplicationIndex, submittedDuplicate, submittedKeysOf, identityOptionsOf, suspectIndex, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG, sameTitleSubmitted, SAME_TITLE_HOLD } from '../funnel/identity.mjs';
+import { handshakeDuplicate, submittedApplicationIndex, submittedDuplicate, submittedKeysOf, identityOptionsOf, suspectIndex, suspectedDuplicates, suspectedFlags, SUSPECTED_FLAG, sameTitleSubmitted, SAME_TITLE_HOLD } from '../funnel/identity.mjs';
 import { normalizeText } from '../scan/text.mjs';
 import { configuredDecisionAdapters } from './email.mjs';
 import { profileOption } from './scan.mjs';
 import { answerContext, assertReasonCode, proposedFactFromOptions, reasonCodeFor, recordAnswer } from '../learning/answers.mjs';
-import { REVIEW_VIA, userReviewOf, userReviews } from '../domain/role-review-state.mjs';
+import { userReviews } from '../domain/role-review-state.mjs';
 
 const usage = 'Usage: career-journal queue list [--approved (only roles the user approved on the dashboard)] [--json] [--profile <path>] | queue siblings --id <application> | --url <job link> [--json] [--profile <path>] | queue verify --id <application> --result ok|skip --reason <text> [--deadline <iso>] [--actor coordinator|user|apply|audit (default coordinator)] [--code <code> (with --actor audit or coordinator)] [--reason-code <code>] [--fact-id <id> --fact-statement <text> [--fact-polarity <p>] [--fact-value <json>]] (--reason-code and --fact-* with --actor user only; user and apply answers are recorded for review answers) | queue score [--all] [--limit <n>] [--dry-run] [--json] [--profile <path>] | queue rescreen [--decide-sizes] [--apply] [--settle] [--json] | queue rescreen --only dedup [--apply] [--json] | queue reopen --reason <skip reason prefix> [--reason …] [--apply] [--json]';
 const FIT_ORDER = Object.freeze({ high: 0, medium: 1, low: 2 });
@@ -409,19 +409,6 @@ export async function gatePolicy(home) {
   return withOverrides({ ...screening, companyCap: reviewPolicy.companyCap ?? null, direction }, overrides);
 }
 
-// A lead the user or an apply session has spoken for is never withdrawn by a rule. The selection already leaves out
-// skip_owner user/legacy; this covers what is only visible on the row's history. Such a row is listed (`protected`),
-// not counted as a violation: nothing here may act on it.
-// The dashboard's review buttons count by their current state only (an approval protects until it is reset), not by history.
-const USER_ACTOR_EVENT = `SELECT 1 FROM application_events WHERE application_id=? AND json_valid(source_json)
-  AND (json_extract(source_json,'$.actor') IN ('user','apply') OR json_extract(source_json,'$.kind')='user')
-  AND COALESCE(json_extract(source_json,'$.via'),'')<>'${REVIEW_VIA}' LIMIT 1`;
-function protectedLead(db, app, posting) {
-  if (app.applied_at) return 'applied';
-  if (userReviewOf(db, app.id) === 'approved') return 'user_decision';
-  if (posting && userDecided(db, { posting_id: posting.id, application_id: app.id, code: posting.review_code })) return 'user_decision';
-  return db.prepare(USER_ACTOR_EVENT).get(app.id) ? 'user_event' : null;
-}
 
 export function rescreenLeads(db, { policy = {}, now = new Date().toISOString(), apply = false, owner = 'queue-rescreen', only = null } = {}) {
   if (only != null && only !== 'dedup') throw new Error('queue rescreen --only takes dedup');
@@ -448,8 +435,11 @@ export function rescreenLeads(db, { policy = {}, now = new Date().toISOString(),
       const record = posting ?? { id: null, company: app.company, title: app.role, url: app.job_url, application_id: app.id };
       const same = submittedDuplicate(db, posting ?? { company: app.company, title: app.role, url: app.job_url }, { ...identityOptionsOf(policy), index });
       const repost = !same && posting ? duplicateOfSubmitted(db, record, { companyAliases: policy.companyAliases, candidates: submitted }) : null;
+      // 2026-12-09: a Handshake link never carries the employer's job id; compare it by company, title and term.
+      const board = !same && !repost ? handshakeDuplicate(db, { company: app.company, title: app.role, url: app.job_url }, { policy, exclude: [app.id] }) : null;
       if (same && same.applicationId !== app.id) violation = { code: 'already_submitted', detail: same.match, applicationIds: [same.applicationId] };
       else if (repost) violation = { code: 'duplicate_submitted', detail: `${repost.match} ${repost.similarity}`, applicationIds: [repost.applicationId] };
+      else if (board) violation = { code: 'already_submitted', detail: `handshake ${board.match}`, applicationIds: [board.applicationId] };
     }
     if (!violation && size === 'unknown') { results.push({ applicationId: app.id, company: app.company, role: app.role, code: 'company_size_unknown', action: 'listed' }); continue; }
     if (!violation) continue;
