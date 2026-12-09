@@ -4,6 +4,12 @@
 
 All notable changes are documented here. This project follows Semantic Versioning.
 
+## [3.0.7] - 2026-12-09
+
+### Changed
+
+- Handshake leads that are a role you already applied to on the employer's site are skipped. A Handshake link carries Handshake's own job id, never the employer's, so such a lead used to enter the apply queue again. Now `application add` with a Handshake link checks it against every submitted application of the same company (company aliases applied): the employer job id or posting link named on the Handshake page (new `--official-id` / `--official-url`) decides when given; otherwise the same normalised title and the same term (season and year) do. A match is withdrawn at import as `already_submitted`, and the output names `duplicateOf`. `queue rescreen --settle` checks Handshake leads imported earlier the same way. A lead you have approved or decided is never touched, and links from other boards keep the existing rule (a same-title match is held or flagged, never withdrawn). Replayed on 857 past Handshake records: 3 matches, all real duplicates. No database migration.
+
 ## [3.0.6] - 2026-12-05
 
 ### Changed

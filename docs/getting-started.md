@@ -199,6 +199,8 @@ career-journal email import-eml --home ~/job-search --account "manual-eml:$JOB_E
 
 ```sh
 career-journal application add --home ~/job-search --company "Example" --role "Engineer"
+# A Handshake lead: pass the employer job id the page names; a role already submitted is skipped as already_submitted
+career-journal application add --home ~/job-search --company "Example" --role "Engineer Intern - Summer 2027" --job-url https://school.joinhandshake.com/jobs/1234567 --official-id 7654321
 career-journal event add --home ~/job-search --id example-engineer --type application_submitted --title "Application submitted" --status-after applied
 career-journal task add --home ~/job-search --id example-engineer --kind assessment --title "Online assessment" --platform "HackerRank" --due-at 2026-10-01T23:59:00-07:00 --link https://example.com/invite
 career-journal task list --home ~/job-search --status open

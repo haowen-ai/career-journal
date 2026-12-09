@@ -12,7 +12,7 @@ In one person's search, roughly 3 in every 1,000 postings were worth applying to
 
 1. **Seeing new openings.** Often you miss a job not because you were not good enough, but because you never saw the posting, or saw it after it closed. CAREER JOURNAL scans the official career sites of the companies you choose every night and shows what is new.
 2. **Applying where you fit.** Mass-applying wastes your time and the recruiter's. An AI compares every posting with your resume and your own rules, rates fit high, medium, or low, and asks you when it is not sure.
-3. **Remembering what you applied to.** After dozens of applications nobody remembers them all, and duplicates happen. Every application, the exact resume you sent, and every status change are recorded, and roles you already applied to are flagged.
+3. **Remembering what you applied to.** After dozens of applications nobody remembers them all, and duplicates happen. Every application, the exact resume you sent, and every status change are recorded, and roles you already applied to are flagged, including the same role found again on a campus board such as Handshake.
 4. **Filling the same form again and again.** Every company has its own portal asking the same questions. Agents fill the forms in your own browser, about 5 minutes for a batch of 10, and you review and submit.
 5. **Replies buried in your inbox.** Assessment links, interview invites, and rejections get lost and deadlines slip. A read-only mail check files each reply under the right application.
 6. **Not knowing what works.** The dashboard shows which fit level actually leads to interviews, so you can tune your rules.
